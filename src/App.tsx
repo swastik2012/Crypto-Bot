@@ -162,7 +162,8 @@ export const App: React.FC = () => {
   // Persistent Paper Trading State
   const [cashBalance, setCashBalance] = useState<number>(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.CASH_BALANCE);
-    return saved ? parseFloat(saved) : 10000;
+    const parsed = saved ? parseFloat(saved) : NaN;
+    return Number.isFinite(parsed) ? parsed : 10000;
   });
 
   const [openPositions, setOpenPositions] = useState<OpenPositionItem[]>(() => {
@@ -224,7 +225,7 @@ export const App: React.FC = () => {
           }
 
           if (acc) {
-            if (acc.cash_balance !== undefined) {
+            if (typeof acc.cash_balance === 'number' && Number.isFinite(acc.cash_balance)) {
               setCashBalance((prev) => (prev === acc.cash_balance ? prev : acc.cash_balance));
             }
 
@@ -529,7 +530,8 @@ export const App: React.FC = () => {
   // Auto-persist paper state changes to localStorage only when contents actually change
   const lastCashRef = useRef<string>('');
   useEffect(() => {
-    const val = cashBalance.toString();
+    const safeCash = typeof cashBalance === 'number' && Number.isFinite(cashBalance) ? cashBalance : 10000;
+    const val = safeCash.toString();
     if (val !== lastCashRef.current) {
       lastCashRef.current = val;
       try { localStorage.setItem(STORAGE_KEYS.CASH_BALANCE, val); } catch { }
@@ -775,7 +777,7 @@ export const App: React.FC = () => {
     if (window.confirm('Reset virtual paper trading account back to $10,000 capital & clear all positions?')) {
       const state = await api.resetPaperAccount();
       if (state) {
-        setCashBalance(state.cash_balance ?? 10000);
+        setCashBalance(typeof state.cash_balance === 'number' && Number.isFinite(state.cash_balance) ? state.cash_balance : 10000);
         setOpenPositions(state.open_positions ?? []);
         setTradeHistory(state.trade_history ?? []);
       } else {

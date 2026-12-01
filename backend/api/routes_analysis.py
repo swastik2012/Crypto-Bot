@@ -1,5 +1,5 @@
 from fastapi import APIRouter, HTTPException
-from backend.models.schemas import AnalyzeAndTradeRequest, AnalyzeAndTradeResponse
+from backend.models.schemas import AnalyzeAndTradeRequest, AnalyzeAndTradeResponse, validate_clean_symbol
 from backend.agents.graph import consensus_pipeline
 from backend.services.symbol_resolver import symbol_resolver
 from backend.services.screenshot_processor import screenshot_processor
@@ -48,8 +48,12 @@ async def get_latest_analysis(symbol: str):
     Returns the latest multi-agent consensus analysis for a given cryptocurrency symbol.
     Guarantees fresh, real-time live market baseline and Champion target geometry.
     """
-    data = await analysis_cache.get_or_synthesize_analysis(symbol)
-    return {"status": "success", "symbol": symbol, "data": data}
+    try:
+        clean_sym = validate_clean_symbol(symbol)
+    except ValueError as ve:
+        raise HTTPException(status_code=422, detail=str(ve))
+    data = await analysis_cache.get_or_synthesize_analysis(clean_sym)
+    return {"status": "success", "symbol": clean_sym, "data": data}
 
 @router.get("/consensus/recent-signals")
 async def get_recent_consensus_signals(limit: int = 10):
