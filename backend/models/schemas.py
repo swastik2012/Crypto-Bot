@@ -1,7 +1,32 @@
+import math
+import re
 import time
 from enum import Enum
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+_SYMBOL_RE = re.compile(r"^[A-Z0-9]{2,12}(/[A-Z0-9]{2,8})?$")
+
+
+def validate_clean_symbol(v: str) -> str:
+    if not isinstance(v, str):
+        raise ValueError("symbol must be a string")
+    s = v.strip().upper()
+    if len(s) > 24 or "://" in s or "\n" in s or "\r" in s or not _SYMBOL_RE.match(s):
+        raise ValueError("Invalid crypto trading symbol format")
+    return s
+
+
+def validate_finite_float(v: Optional[float], min_val: Optional[float] = None, max_val: Optional[float] = None) -> Optional[float]:
+    if v is None:
+        return v
+    if not math.isfinite(v):
+        raise ValueError("Numeric value must be finite (no NaN or Infinity)")
+    if min_val is not None and v < min_val:
+        raise ValueError(f"Numeric value must be >= {min_val}")
+    if max_val is not None and v > max_val:
+        raise ValueError(f"Numeric value must be <= {max_val}")
+    return v
 
 class SignalAction(str, Enum):
     STRONG_BUY = "STRONG BUY"
@@ -42,6 +67,14 @@ class SymbolSearchRequest(BaseModel):
     preferred_quote: Optional[str] = "USDT"
     limit: Optional[int] = 6
 
+    @field_validator("query")
+    @classmethod
+    def _clean_query(cls, v: str) -> str:
+        s = (v or "").strip()
+        if not s or len(s) > 24 or "://" in s or "\n" in s or "\r" in s or s.startswith("/"):
+            raise ValueError("Invalid search query")
+        return s
+
 class SymbolSearchResponse(BaseModel):
     query: str
     best_match: Optional[MatchedSymbol] = None
@@ -65,6 +98,33 @@ class PlacePaperOrderRequest(BaseModel):
     agent_rationale: Optional[str] = None
     execution_time_ms: Optional[float] = None
     opened_by: Optional[str] = "AutoTrader"
+
+    @field_validator("symbol")
+    @classmethod
+    def _v_symbol(cls, v: str) -> str:
+        return validate_clean_symbol(v)
+
+    @field_validator("size_usd")
+    @classmethod
+    def _v_size(cls, v: float) -> float:
+        return validate_finite_float(v, min_val=1.0, max_val=1_000_000.0)
+
+    @field_validator("leverage")
+    @classmethod
+    def _v_lev(cls, v: int) -> int:
+        if v < 1 or v > 50:
+            raise ValueError("leverage must be between 1 and 50")
+        return v
+
+    @field_validator("entry_price", "take_profit_1", "take_profit_2", "stop_loss", "chandelier_atr", "wholesale_limit_price")
+    @classmethod
+    def _v_opt_prices(cls, v: Optional[float]) -> Optional[float]:
+        return validate_finite_float(v, min_val=1e-8, max_val=100_000_000.0)
+
+    @field_validator("chandelier_multiplier", "spread_discount_pct", "execution_time_ms")
+    @classmethod
+    def _v_opt_nums(cls, v: Optional[float]) -> Optional[float]:
+        return validate_finite_float(v, min_val=0.0, max_val=1_000_000.0)
 
 class PaperPosition(BaseModel):
     position_id: str
@@ -155,6 +215,31 @@ class InitializePaperAccountRequest(BaseModel):
     quote_currency: str = "USDT"
     default_allocation_pct: float = 5.0
     max_leverage: int = 20
+
+    @field_validator("initial_balance")
+    @classmethod
+    def _v_bal(cls, v: float) -> float:
+        return validate_finite_float(v, min_val=100.0, max_val=10_000_000.0)
+
+    @field_validator("default_allocation_pct")
+    @classmethod
+    def _v_alloc(cls, v: float) -> float:
+        return validate_finite_float(v, min_val=0.5, max_val=50.0)
+
+    @field_validator("max_leverage")
+    @classmethod
+    def _v_max_lev(cls, v: int) -> int:
+        if v < 1 or v > 50:
+            raise ValueError("max_leverage must be between 1 and 50")
+        return v
+
+    @field_validator("quote_currency")
+    @classmethod
+    def _v_quote(cls, v: str) -> str:
+        q = (v or "USDT").strip().upper()
+        if q not in {"USDT", "USD", "USDC"}:
+            raise ValueError("Unsupported quote_currency")
+        return q
 
 # 3. 5-Stage Multi-Agent AI Debate Schemas
 class TechnicalPattern(BaseModel):
@@ -444,6 +529,24 @@ class AnalyzeAndTradeRequest(BaseModel):
     custom_deepseek_key: Optional[str] = None
     custom_typesafe_key: Optional[str] = None
     custom_jev_key: Optional[str] = None
+
+    @field_validator("symbol")
+    @classmethod
+    def _v_analyze_sym(cls, v: str) -> str:
+        return validate_clean_symbol(v)
+
+    @field_validator("current_price")
+    @classmethod
+    def _v_analyze_price(cls, v: Optional[float]) -> Optional[float]:
+        return validate_finite_float(v, min_val=1e-8, max_val=100_000_000.0)
+
+    @field_validator("timeframe")
+    @classmethod
+    def _v_tf(cls, v: str) -> str:
+        tf = (v or "1H").strip()
+        if tf.lower() not in {"1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"}:
+            raise ValueError("Unsupported timeframe")
+        return tf
 
 class BTCGatekeeperStatusSchema(BaseModel):
     btc_price: float

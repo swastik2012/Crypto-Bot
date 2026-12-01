@@ -1,4 +1,5 @@
 import time
+import math
 import uuid
 import json
 import os
@@ -12,6 +13,7 @@ from backend.models.schemas import (
     PositionSide,
     OrderStatus,
     OrderType,
+    validate_clean_symbol,
 )
 
 from backend.services.fee_service import fee_service, ExchangeFeePreset
@@ -88,16 +90,25 @@ class VirtualPaperEngine:
             try:
                 with open(self.storage_file, "r") as f:
                     data = json.load(f)
-                    self.cash_balance = data.get("cash_balance", self.starting_capital)
+                    raw_start = data.get("starting_capital", 10000.0)
+                    if isinstance(raw_start, (int, float)) and math.isfinite(raw_start) and raw_start > 0:
+                        self.starting_capital = float(raw_start)
+                    raw_cash = data.get("cash_balance", self.starting_capital)
+                    self.cash_balance = float(raw_cash) if isinstance(raw_cash, (int, float)) and math.isfinite(raw_cash) else self.starting_capital
                     self.winning_trades = data.get("winning_trades", 0)
                     self.losing_trades = data.get("losing_trades", 0)
-                    self.total_fees_paid = data.get("total_fees_paid", 0.0)
-                    self.total_tds_deducted = data.get("total_tds_deducted", 0.0)
+                    raw_fees = data.get("total_fees_paid", 0.0)
+                    self.total_fees_paid = float(raw_fees) if isinstance(raw_fees, (int, float)) and math.isfinite(raw_fees) else 0.0
+                    raw_tds = data.get("total_tds_deducted", 0.0)
+                    self.total_tds_deducted = float(raw_tds) if isinstance(raw_tds, (int, float)) and math.isfinite(raw_tds) else 0.0
                     
                     self.open_positions = {}
                     for p in data.get("open_positions", []):
+                        sym_str = str(p.get("symbol", ""))
+                        if "://" in sym_str or len(sym_str) > 24:
+                            continue
                         # Filter out stale mock positions that used outdated static $64k pricing
-                        if p.get("symbol") == "BTC/USDT" and p.get("entry_price", 0) < 70000:
+                        if sym_str == "BTC/USDT" and p.get("entry_price", 0) < 70000:
                             continue
                         pos = PaperPosition(**p)
                         self.open_positions[pos.position_id] = pos
@@ -116,8 +127,10 @@ class VirtualPaperEngine:
         default_allocation_pct: float = 5.0,
         max_leverage: int = 20,
     ) -> PaperAccountState:
-        self.starting_capital = initial_balance
-        self.cash_balance = initial_balance
+        if not math.isfinite(initial_balance) or initial_balance < 100.0 or initial_balance > 10_000_000.0:
+            raise ValueError("initial_balance must be finite and between 100 and 10,000,000")
+        self.starting_capital = float(initial_balance)
+        self.cash_balance = float(initial_balance)
         self.quote_currency = quote_currency
         self.default_allocation_pct = default_allocation_pct
         self.max_leverage = max_leverage
@@ -163,8 +176,10 @@ class VirtualPaperEngine:
                         fallback_map[f"{clean}USDT"] = v
                 self.evaluate_price_ticks(fallback_map)
 
-        unrealized_pnl = sum(p.unrealized_pnl for p in self.open_positions.values())
-        margin_used = sum(p.margin_used for p in self.open_positions.values())
+        if not math.isfinite(self.cash_balance):
+            self.cash_balance = self.starting_capital if math.isfinite(self.starting_capital) else 10000.0
+        unrealized_pnl = sum(p.unrealized_pnl for p in self.open_positions.values() if math.isfinite(p.unrealized_pnl))
+        margin_used = sum(p.margin_used for p in self.open_positions.values() if math.isfinite(p.margin_used))
         total_equity = self.cash_balance + margin_used + unrealized_pnl
         margin_available = max(0.0, self.cash_balance)
         realized_pnl = sum(t.realized_pnl for t in self.trade_history)

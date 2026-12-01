@@ -42,9 +42,21 @@ class AnalysisCache:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         if SIGNALS_FILE.exists():
             try:
+                from backend.models.schemas import validate_clean_symbol
                 with open(SIGNALS_FILE, "r") as f:
-                    self._recent_signals = json.load(f)
-                    return
+                    raw_sigs = json.load(f)
+                    cleaned = []
+                    for s in (raw_sigs if isinstance(raw_sigs, list) else []):
+                        try:
+                            validate_clean_symbol(str(s.get("symbol", "")))
+                            cleaned.append(s)
+                        except ValueError:
+                            continue
+                    if cleaned:
+                        self._recent_signals = cleaned
+                        if len(cleaned) != len(raw_sigs):
+                            self._save_signals()
+                        return
             except Exception as e:
                 print(f"[AnalysisCache] Notice loading signals file: {e}")
         
@@ -103,7 +115,8 @@ class AnalysisCache:
         timeframe: str = "1H",
         stop_loss: Optional[float] = None,
     ):
-        clean_sym = symbol.upper()
+        from backend.models.schemas import validate_clean_symbol
+        clean_sym = validate_clean_symbol(symbol)
         if "/" not in clean_sym and clean_sym.endswith("USDT"):
             clean_sym = f"{clean_sym[:-4]}/USDT"
         elif "/" not in clean_sym:
