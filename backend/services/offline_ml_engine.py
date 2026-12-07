@@ -15,16 +15,20 @@ if getattr(settings, "ENABLE_LOCAL_ML_TRAINING", True):
     except ImportError:
         NUMBA_AVAILABLE = False
         def njit(*args, **kwargs):
+            if args and callable(args[0]):
+                return args[0]
             def wrapper(fn):
                 return fn
-            return wrapper if args and callable(args[0]) is False else args[0]
+            return wrapper
 else:
     # Hosting-only VM skips LLVM/llvmlite import to save ~100MB RAM; predict_setup() uses pure NumPy
     NUMBA_AVAILABLE = False
     def njit(*args, **kwargs):
+        if args and callable(args[0]):
+            return args[0]
         def wrapper(fn):
             return fn
-        return wrapper if args and callable(args[0]) is False else args[0]
+        return wrapper
 
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
