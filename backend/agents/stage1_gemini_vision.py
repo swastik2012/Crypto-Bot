@@ -199,7 +199,7 @@ async def run_stage1_gemini_vision(
                 
                 prompt_text = (
                     f"Analyze {symbol} on primary timeframe {timeframe}.\n"
-                    f"- Current Live Price: ${current_price:,.2f}\n"
+                    f"- Current Live Price: ${effective_price:,.2f}\n"
                     f"- 24h Price Change: {change_24h:+.2f}%\n"
                     f"- 24h High: ${high_24h:,.2f} | 24h Low: ${low_24h:,.2f}\n\n"
                     f"{monthly_candles}\n\n"

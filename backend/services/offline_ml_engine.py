@@ -6,10 +6,20 @@ import numpy as np
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
 
-try:
-    from numba import njit
-    NUMBA_AVAILABLE = True
-except ImportError:
+from backend.config import settings
+
+if getattr(settings, "ENABLE_LOCAL_ML_TRAINING", True):
+    try:
+        from numba import njit
+        NUMBA_AVAILABLE = True
+    except ImportError:
+        NUMBA_AVAILABLE = False
+        def njit(*args, **kwargs):
+            def wrapper(fn):
+                return fn
+            return wrapper if args and callable(args[0]) is False else args[0]
+else:
+    # Hosting-only VM skips LLVM/llvmlite import to save ~100MB RAM; predict_setup() uses pure NumPy
     NUMBA_AVAILABLE = False
     def njit(*args, **kwargs):
         def wrapper(fn):
@@ -1115,6 +1125,8 @@ class OfflineMLEngine:
             sig = "HOLD"
             conf = round(max(30.0, 48.0 - abs(p_long - p_short) * 40.0), 1)
 
+        ml_strong_directional = sig in ("BUY", "SELL") and conf >= 70.0
+        ml_strong_veto = sig == "HOLD" and max(p_long, p_short) < 0.36
         return {
             "available": True,
             "model_version": self.model_data.get("version"),
@@ -1125,7 +1137,7 @@ class OfflineMLEngine:
             "prob_threshold": thr,
             "autonomy_weight": auto_w,
             "is_promoted": is_prom,
-            "can_replace_cloud_ai": bool(is_prom and auto_w >= 0.45 and (conf >= 70.0 or sig == "HOLD")),
+            "can_replace_cloud_ai": bool(is_prom and auto_w >= 0.45 and (ml_strong_directional or ml_strong_veto)),
             "knowledge_long_bias": kl,
             "knowledge_short_bias": ks,
         }

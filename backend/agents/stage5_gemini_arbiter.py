@@ -408,8 +408,16 @@ async def run_stage5_gemini_arbiter(
         "}"
     )
 
+    post_rs_mod = 0.0
+    if relative_strength and not veto_active:
+        post_rs_mod = float(
+            getattr(relative_strength, "short_conviction_modifier", 0.0)
+            if direction in ["SHORT", "SELL", "BEARISH"]
+            else getattr(relative_strength, "long_conviction_modifier", 0.0)
+        )
+
     user_prompt = (
-        f"ASSET: {symbol} | Current Price: ${current_price:,.2f} | MTF Alignment: {mtf_align}\n\n"
+        f"ASSET: {symbol} | Current Price: ${current_price:,.2f} | MTF Alignment: {mtf_align} | RS Mod: {post_rs_mod:+.1f}%\n\n"
         f"1. STAGE 1 VISION: Direction={direction}, Patterns={[p.name for p in stage1.patterns]}\n"
         f"2. STAGE 2 NEWS GIST: Sentiment={stage2.sentiment_label} ({stage2.sentiment_score}%), Gist={stage2.news_gist}\n"
         f"3. STAGE 3 QUANT PROOF: Win Rate={stage3.monte_carlo_win_rate}%, R:R=1:{stage3.risk_reward_ratio}, Stress Score={stage3.stress_test_score}\n"
@@ -458,8 +466,8 @@ async def run_stage5_gemini_arbiter(
             consensus_confidence = round(max(25.0, consensus_confidence - (offline_auto_w * 18.0)), 1)
             if consensus_confidence < settings.AUTO_EXECUTE_CONFIDENCE_THRESHOLD:
                 signal = SignalAction.HOLD
-        elif offline_sig_str == "HOLD" and offline_promoted and offline_conf < 45.0:
-            consensus_confidence = round(max(30.0, consensus_confidence * (1.0 - offline_auto_w * 0.2)), 1)
+        elif offline_sig_str == "HOLD" and offline_promoted and max(float(offline_pred.get("prob_long", 0.5)), float(offline_pred.get("prob_short", 0.5))) < 0.38:
+            consensus_confidence = round(max(30.0, consensus_confidence * (1.0 - offline_auto_w * 0.15)), 1)
             if consensus_confidence < settings.AUTO_EXECUTE_CONFIDENCE_THRESHOLD:
                 signal = SignalAction.HOLD
 
@@ -467,13 +475,14 @@ async def run_stage5_gemini_arbiter(
 
     # Progressive Cloud AI Bypass when Numba-validated Offline ML is promoted and autonomous
     parsed_arbiter = False
+    ml_max_prob = max(float(offline_pred.get("prob_long", 0.5)), float(offline_pred.get("prob_short", 0.5)))
     if offline_pred.get("can_replace_cloud_ai") and offline_promoted:
         if not veto_active:
             if offline_sig_str == "BUY" and direction not in ["SHORT", "SELL", "BEARISH"]:
                 signal = SignalAction.STRONG_BUY if consensus_confidence >= 80.0 and fakeout_risk < 35.0 else SignalAction.BUY
             elif offline_sig_str == "SELL" and direction not in ["LONG", "BUY", "BULLISH"]:
                 signal = SignalAction.STRONG_SELL if consensus_confidence >= 80.0 and fakeout_risk < 35.0 else SignalAction.SELL
-            elif offline_sig_str == "HOLD" and signal != SignalAction.HOLD:
+            elif offline_sig_str == "HOLD" and (ml_max_prob < 0.36 or consensus_confidence < settings.AUTO_EXECUTE_CONFIDENCE_THRESHOLD) and signal != SignalAction.HOLD:
                 signal = SignalAction.HOLD
             summary = (
                 f"Offline ML Sovereign Arbiter ({offline_pred.get('model_version')}, Numba-Verified Autonomy {offline_auto_w*100:.0f}%): "
@@ -495,7 +504,7 @@ async def run_stage5_gemini_arbiter(
                 from langchain_google_genai import ChatGoogleGenerativeAI
                 from langchain_core.messages import HumanMessage
                 llm = ChatGoogleGenerativeAI(model=candidate_model, google_api_key=gemini_key, temperature=0.1, max_retries=0)
-                resp = await asyncio.wait_for(llm.ainvoke([HumanMessage(content=f"{system_prompt}\n\n{user_prompt}")]), timeout=7.0)
+                resp = await asyncio.wait_for(llm.ainvoke([HumanMessage(content=f"{system_prompt}\n\n{user_prompt}")]), timeout=5.0)
                 raw_text = resp.content
                 if "```json" in raw_text:
                     json_str = raw_text.split("```json")[1].split("```")[0].strip()
@@ -512,7 +521,7 @@ async def run_stage5_gemini_arbiter(
                         if sa.value == sig_str:
                             signal = sa
                             break
-                    consensus_confidence = float(parsed.get("consensus_confidence", consensus_confidence))
+                    consensus_confidence = max(20.0, min(98.0, round(float(parsed.get("consensus_confidence", consensus_confidence)) + post_rs_mod, 1)))
                     summary = parsed.get("executive_summary", summary)
                     invalidation_cond = parsed.get("key_invalidation_condition", invalidation_cond)
                     model_name = candidate_model
@@ -558,7 +567,7 @@ async def run_stage5_gemini_arbiter(
                     if sa.value == sig_str:
                         signal = sa
                         break
-                consensus_confidence = float(parsed.get("consensus_confidence", consensus_confidence))
+                consensus_confidence = max(20.0, min(98.0, round(float(parsed.get("consensus_confidence", consensus_confidence)) + post_rs_mod, 1)))
                 summary = parsed.get("executive_summary", summary)
                 invalidation_cond = parsed.get("key_invalidation_condition", invalidation_cond)
                 model_name = res_nv["model"]
@@ -661,12 +670,13 @@ async def run_stage5_gemini_arbiter(
         (final_dir == "LONG" and sl < effective_entry < tp1)
     )
     risk_dist = abs(effective_entry - sl) if (sl and effective_entry) else 0.0
+    sl_dist_pct = (risk_dist / effective_entry) if effective_entry > 0 else 0.0
     reward_dist = abs(tp1 - effective_entry) if (tp1 and effective_entry) else 0.0
     measured_rr = (reward_dist / risk_dist) if risk_dist > 0 else 0.0
 
-    # If LLM thesis or sweep offset gave inverted or weak R:R (< 1.45) relative to actual fill price,
+    # If LLM thesis or sweep offset gave inverted, ultra-tight (<1.15% noise trap), or weak R:R (< 1.45) relative to actual fill price,
     # recompute asymmetric ATR target geometry anchored at effective_entry!
-    if (not is_dir_valid) or measured_rr < 1.45 or not tp1 or not sl:
+    if (not is_dir_valid) or sl_dist_pct < 0.0115 or measured_rr < 1.45 or not tp1 or not sl:
         atr_plan_eff = await market_data_service.calculate_dynamic_atr_targets(
             symbol=symbol,
             current_price=effective_entry,

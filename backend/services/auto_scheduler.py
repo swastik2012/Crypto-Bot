@@ -483,13 +483,14 @@ class AutoTradingScheduler:
                     tp2 = plan_tp2
                     sl = plan_sl
 
-                    # Sanity check: Ensure TP1/SL match direction AND R:R >= 1.45 measured from ACTUAL effective entry
+                    # Sanity check: Ensure TP1/SL match direction, SL >= 1.15% noise floor, AND R:R >= 1.45 measured from ACTUAL effective entry
                     is_dir_valid = bool(tp1 and sl and eff_entry) and (
                         (is_short and tp1 < eff_entry < sl) or
                         (not is_short and sl < eff_entry < tp1)
                     )
+                    sl_dist_pct = (abs(eff_entry - sl) / eff_entry) if (sl and eff_entry) else 0.0
                     measured_rr = (abs(tp1 - eff_entry) / abs(eff_entry - sl)) if (tp1 and sl and eff_entry and abs(eff_entry - sl) > 0) else 0.0
-                    if (not is_dir_valid) or measured_rr < 1.45:
+                    if (not is_dir_valid) or sl_dist_pct < 0.0115 or measured_rr < 1.45:
                         atr_fallbacks = await market_data_service.calculate_dynamic_atr_targets(
                             symbol=pair,
                             current_price=eff_entry,

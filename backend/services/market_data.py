@@ -44,31 +44,54 @@ class MarketDataService:
     def __init__(self):
         self._cache: Dict[str, Dict] = {}
         self._cache_ttl = 45  # 45-second cache for klines to minimize rate limits
+        self._client: Optional[httpx.AsyncClient] = None
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(
+                timeout=httpx.Timeout(5.0, connect=3.5),
+                limits=httpx.Limits(max_keepalive_connections=10, max_connections=20),
+            )
+        return self._client
 
     async def fetch_klines(self, symbol: str, interval: str, limit: int = 40) -> List[List]:
         """
-        Fetch OHLCV klines from Binance for a specific symbol & interval.
+        Fetch OHLCV klines from Binance for a specific symbol & interval with 30s hot cache
+        and stale-cache fallback on transient network hiccups.
         Kline format: [Open time, Open, High, Low, Close, Volume, Close time, ...]
         """
         clean_sym = symbol.replace("/", "").replace("-", "").upper()
         if not clean_sym.endswith("USDT") and not clean_sym.endswith("BUSD"):
             clean_sym += "USDT"
+        clean_interval = (interval or "1h").strip().lower()
+        if clean_interval not in {"1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h", "6h", "8h", "12h", "1d", "3d", "1w"}:
+            clean_interval = "1h"
+
+        cache_key = f"klines_{clean_sym}_{clean_interval}_{limit}"
+        now = time.time()
+        cached = self._cache.get(cache_key)
+        if cached and (now - cached["ts"]) < 30:
+            return cached["data"]
 
         urls = [
-            f"https://data-api.binance.vision/api/v3/klines?symbol={clean_sym}&interval={interval}&limit={limit}",
-            f"https://api.binance.com/api/v3/klines?symbol={clean_sym}&interval={interval}&limit={limit}",
+            f"https://data-api.binance.vision/api/v3/klines?symbol={clean_sym}&interval={clean_interval}&limit={limit}",
+            f"https://api.binance.com/api/v3/klines?symbol={clean_sym}&interval={clean_interval}&limit={limit}",
+            f"https://api1.binance.com/api/v3/klines?symbol={clean_sym}&interval={clean_interval}&limit={limit}",
         ]
-        async with httpx.AsyncClient(timeout=httpx.Timeout(2.5, connect=1.2)) as client:
-            for url in urls:
-                try:
-                    resp = await client.get(url)
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        if isinstance(data, list) and data:
-                            return data
-                except Exception as e:
-                    print(f"[MarketDataService] Binance klines notice ({symbol} {interval} via {url.split('/')[2]}): {e}")
+        client = self._get_client()
+        for url in urls:
+            try:
+                resp = await client.get(url)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    if isinstance(data, list) and data:
+                        self._cache[cache_key] = {"data": data, "ts": now}
+                        return data
+            except Exception as e:
+                print(f"[MarketDataService] Binance klines notice ({symbol} {interval} via {url.split('/')[2]}): {e}")
 
+        if cached and (now - cached["ts"]) < 900:
+            return cached["data"]
         return []
 
     @staticmethod
@@ -422,11 +445,11 @@ class MarketDataService:
         else:
             vol_regime = "Normal Volatility"
 
-        # 3. Calculate distance with safety clamping (0.8% min SL distance, strict 2.2% max SL distance)
-        # Prevents high-leverage outliers while maintaining volatility adaptation
-        sl_distance = max(p * 0.008, min(p * 0.022, atr * sl_multiplier))
-        tp1_distance = max(p * 0.012, max(sl_distance * 1.45, atr * tp1_multiplier))
-        tp2_distance = max(p * 0.035, max(sl_distance * 3.50, atr * tp2_multiplier))
+        # 3. Calculate distance with safety clamping (1.2% min SL buffer against 15m/1H wick noise, 2.2% max SL cap)
+        # Prevents high-leverage outliers & tight-stop shakeouts while maintaining volatility adaptation
+        sl_distance = max(p * 0.012, min(p * 0.022, atr * sl_multiplier))
+        tp1_distance = max(p * 0.018, max(sl_distance * 1.45, atr * tp1_multiplier))
+        tp2_distance = max(p * 0.042, max(sl_distance * 3.50, atr * tp2_multiplier))
 
         # Guarantee winning asymmetric R:R (TP1 >= 1.45x SL for optimal expectancy, TP2 >= 3.50x SL runner)
         if tp1_distance < (sl_distance * 1.45):
@@ -807,6 +830,40 @@ class MarketDataService:
         ret_1h_pct = ((p - closes[-2]) / closes[-2] * 100.0) if (len(closes) >= 2 and closes[-2] > 0) else 0.0
         ret_4h_pct = ((p - closes[-5]) / closes[-5] * 100.0) if (len(closes) >= 5 and closes[-5] > 0) else 0.0
 
+        # Compute ADX(14) & MACD histogram acceleration for Offline ML feature parity
+        adx_14 = 22.0
+        if len(closes) >= 20:
+            plus_dm, minus_dm, tr_l = [], [], []
+            for idx_i in range(1, len(closes)):
+                up_m = highs[idx_i] - highs[idx_i - 1]
+                dn_m = lows[idx_i - 1] - lows[idx_i]
+                plus_dm.append(up_m if (up_m > dn_m and up_m > 0) else 0.0)
+                minus_dm.append(dn_m if (dn_m > up_m and dn_m > 0) else 0.0)
+                tr_l.append(max(highs[idx_i] - lows[idx_i], abs(highs[idx_i] - closes[idx_i - 1]), abs(lows[idx_i] - closes[idx_i - 1])))
+            atr_s = sum(tr_l[-14:]) / 14.0 if len(tr_l) >= 14 else 1.0
+            pdi = (sum(plus_dm[-14:]) / 14.0) / atr_s * 100.0 if atr_s > 0 else 20.0
+            mdi = (sum(minus_dm[-14:]) / 14.0) / atr_s * 100.0 if atr_s > 0 else 20.0
+            adx_14 = abs(pdi - mdi) / max(1e-6, pdi + mdi) * 100.0
+
+        macd_hist_norm = 0.0
+        macd_accel_long = 0.0
+        macd_accel_short = 0.0
+        if len(closes) >= 35 and p > 0:
+            def _ema_arr(vals, per):
+                k_m = 2.0 / (per + 1.0)
+                res_e = [vals[0]]
+                for v_i in vals[1:]:
+                    res_e.append(v_i * k_m + res_e[-1] * (1.0 - k_m))
+                return res_e
+            e12_s = _ema_arr(closes, 12)
+            e26_s = _ema_arr(closes, 26)
+            macd_l = [a - b for a, b in zip(e12_s, e26_s)]
+            sig_l = _ema_arr(macd_l, 9)
+            hist_l = [m - sg for m, sg in zip(macd_l, sig_l)]
+            macd_hist_norm = (hist_l[-1] / p) * 1000.0
+            macd_accel_long = 1.0 if (hist_l[-1] > 0 and hist_l[-1] > hist_l[-2]) else (-1.0 if hist_l[-1] < 0 else 0.0)
+            macd_accel_short = 1.0 if (hist_l[-1] < 0 and hist_l[-1] < hist_l[-2]) else (-1.0 if hist_l[-1] > 0 else 0.0)
+
         indicators = {
             "rsi": round(rsi, 2),
             "volume_ratio": round(vol_ratio, 2),
@@ -817,6 +874,10 @@ class MarketDataService:
             "current_price": p,
             "ema_20": round(ema_20, prec),
             "ema_50": round(ema_50, prec),
+            "adx_14": round(adx_14, 2),
+            "macd_hist_norm": round(macd_hist_norm, 4),
+            "macd_accel_long": macd_accel_long,
+            "macd_accel_short": macd_accel_short,
             "ret_1h_pct": round(ret_1h_pct, 3),
             "ret_4h_pct": round(ret_4h_pct, 3),
         }
@@ -861,12 +922,12 @@ class MarketDataService:
             p <= ema_20 * 1.035
         )
 
-        # C. Bullish Pullback in Uptrend (EMA20 >= EMA50, price retesting EMA support with lower wick absorption)
+        # C. Bullish Pullback in Uptrend (EMA20 >= EMA50, price retesting EMA support)
         is_bullish_pullback = (
             ema_20 >= ema_50 and
             p >= ema_50 * 0.990 and
             38.0 <= rsi <= 65.0 and
-            lower_wick_ratio >= 0.15
+            (lower_wick_ratio >= 0.12 or (ema_gap_pct >= 0.70 and vol_ratio >= 0.75))
         )
 
         # D. Oversold Demand Zone Accumulation (Buying support with confirmed absorption lower wick)
@@ -896,12 +957,12 @@ class MarketDataService:
             p >= ema_20 * 0.965
         )
 
-        # C. Bearish Relief Rally in Downtrend (EMA20 <= EMA50, price rejected at falling EMAs with upper wick)
+        # C. Bearish Relief Rally in Downtrend (EMA20 <= EMA50, price rejected near falling EMAs)
         is_bearish_pullback = (
             ema_20 <= ema_50 and
             p <= ema_50 * 1.010 and
             38.0 <= rsi <= 62.0 and
-            upper_wick_ratio >= 0.15
+            (upper_wick_ratio >= 0.12 or (ema_gap_pct >= 0.70 and vol_ratio >= 0.75))
         )
 
         # D. Overbought Supply Zone Distribution / Blow-Off Top Rejection (Shorting exhaustion peaks)
@@ -917,6 +978,10 @@ class MarketDataService:
             if ema_20 >= ema_50 and p >= ema_20:
                 is_bearish = False
             elif ema_20 <= ema_50 and p <= ema_20:
+                is_bullish = False
+            elif is_bullish_pullback and not is_bearish_pullback and ret_1h_pct > -0.35:
+                is_bearish = False
+            elif is_bearish_pullback and not is_bullish_pullback and ret_1h_pct < 0.35:
                 is_bullish = False
 
         if is_bullish and not is_bearish:
