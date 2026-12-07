@@ -186,7 +186,7 @@ class OpenAIQuotaGuard:
         Bypasses subsequent OpenAI calls and routes instantly to NVIDIA NIM.
         """
         msg_lower = str(error_msg).lower()
-        if any(k in msg_lower for k in ["no credits", "insufficient_quota", "billing", "exceeded your current quota"]):
+        if any(k in msg_lower for k in ["no credits", "credits exhausted", "insufficient_quota", "billing", "exceeded your current quota"]):
             cooldown_seconds = max(cooldown_seconds, 86400.0)
         now = time.time()
         cls._exhausted_until = now + cooldown_seconds
