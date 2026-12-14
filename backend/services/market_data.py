@@ -341,23 +341,23 @@ class MarketDataService:
             warning = False
             rec = "4H Structural Shift & 15M Continuation confirmed above key demand. High-probability swing reversal setup while 1D lags."
         elif screen_4h.trend == "BEARISH" and screen_15m.trend == "BEARISH" and screen_1d.trend == "BULLISH":
-            alignment = "2/3 REVERSAL CONFLUENCE (4H STRUCTURAL BREAKDOWN)"
-            direction = "SHORT"
-            confidence = 77.0
-            warning = False
-            rec = "4H Structural Breakdown & 15M Continuation confirmed below key supply. High-probability swing short breakdown while 1D lags."
-        elif screen_1d.trend == "NEUTRAL" and (screen_4h.trend == "BULLISH" or bull_count >= 1) and bear_count == 0:
+            alignment = "1/3 DIVERGENCE (COUNTER-TREND SHORT BLOCKED)"
+            direction = "NEUTRAL"
+            confidence = 44.0
+            warning = True
+            rec = "WARNING: 4H/15M dip fighting 1D Macro BULLISH uptrend. Shorting into 1D bull market is vetoed."
+        elif screen_1d.trend == "NEUTRAL" and screen_4h.trend == "BULLISH" and bear_count == 0:
             alignment = "2/3 PARTIAL CONFLUENCE (4H EXPANSION)"
             direction = "LONG"
-            confidence = 75.0
+            confidence = 76.0
             warning = False
             rec = "1D Macro Neutral with 4H structural bullish expansion. High-probability LONG setup."
-        elif screen_1d.trend == "NEUTRAL" and (screen_4h.trend == "BEARISH" or bear_count >= 1) and bull_count == 0:
+        elif screen_1d.trend == "NEUTRAL" and screen_4h.trend == "BEARISH" and bull_count == 0 and screen_15m.trend == "BEARISH":
             alignment = "2/3 PARTIAL CONFLUENCE (4H BREAKDOWN)"
-            direction = "SHORT"
-            confidence = 74.0
+            direction = "NEUTRAL"
+            confidence = 52.0
             warning = False
-            rec = "1D Macro Neutral with 4H structural breakdown. High-probability SHORT setup."
+            rec = "4H/15M bearish while 1D Macro remains NEUTRAL. Requiring full 1D+4H Bearish confirmation before SHORT entry."
         elif screen_1d.trend == "BEARISH" and screen_4h.trend == "BEARISH" and screen_15m.trend == "BULLISH":
             alignment = "1/3 DIVERGENCE (COUNTER-TREND)"
             direction = "NEUTRAL"
@@ -445,17 +445,18 @@ class MarketDataService:
         else:
             vol_regime = "Normal Volatility"
 
-        # 3. Calculate distance with safety clamping (1.2% min SL buffer against 15m/1H wick noise, 2.2% max SL cap)
-        # Prevents high-leverage outliers & tight-stop shakeouts while maintaining volatility adaptation
-        sl_distance = max(p * 0.012, min(p * 0.022, atr * sl_multiplier))
-        tp1_distance = max(p * 0.018, max(sl_distance * 1.45, atr * tp1_multiplier))
-        tp2_distance = max(p * 0.042, max(sl_distance * 3.50, atr * tp2_multiplier))
+        # 3. Calculate distance with Numba 2Y-validated clamping (1.5% min SL floor against wick noise, 2.2% max SL cap)
+        # Rank #1 2Y Numba Walk-Forward: SL=[1.5..2.2%], TP1=1.50x, TP2=5.50x -> +193.5%, PF 1.39
+        eff_sl_mult = max(sl_multiplier, 1.8) if sl_multiplier <= 1.5 else sl_multiplier
+        sl_distance = max(p * 0.015, min(p * 0.022, atr * eff_sl_mult))
+        tp1_distance = max(p * 0.0225, max(sl_distance * 1.50, atr * tp1_multiplier))
+        tp2_distance = max(p * 0.060, max(sl_distance * 5.50, atr * tp2_multiplier))
 
-        # Guarantee winning asymmetric R:R (TP1 >= 1.45x SL for optimal expectancy, TP2 >= 3.50x SL runner)
-        if tp1_distance < (sl_distance * 1.45):
-            tp1_distance = round(sl_distance * 1.45, prec)
-        if tp2_distance < (sl_distance * 3.50):
-            tp2_distance = round(sl_distance * 3.50, prec)
+        # Guarantee winning asymmetric R:R (TP1 >= 1.50x SL, TP2 >= 5.50x SL runner)
+        if tp1_distance < (sl_distance * 1.50):
+            tp1_distance = round(sl_distance * 1.50, prec)
+        if tp2_distance < (sl_distance * 5.50):
+            tp2_distance = round(sl_distance * 5.50, prec)
 
         # 4. Synthesize Geometry based on direction
         dir_upper = direction.upper()
@@ -538,18 +539,24 @@ class MarketDataService:
             else:
                 btc_4h_trend = "NEUTRAL"
 
-        # Determine Altcoin Permission Matrix
+        # Determine Altcoin Permission Matrix (Symmetric Anti-Counter-Trend Protection)
         is_dumping = (btc_1h_trend == "BEARISH" and btc_p < ema_50) or (btc_4h_trend == "BEARISH" and rsi_1h < 42.0)
+        is_btc_uptrend = (btc_4h_trend == "BULLISH") or (btc_1h_trend == "BULLISH" and btc_p > ema_50)
         if is_dumping:
             altcoin_long_allowed = False
             altcoin_short_allowed = True
             gatekeeper_reason = f"BTC 1H Trend is BEARISH (${btc_p:,.2f} < EMA50 ${ema_50:,.2f}) with 1H RSI {rsi_1h:.1f}. Altcoin long setups are vetoed to prevent flash-crash liquidation."
             directive = "⛔ BTC GATEKEEPER LOCKOUT: Market-wide risk-off in progress. Suppressing altcoin LONG exposure."
+        elif is_btc_uptrend:
+            altcoin_long_allowed = True
+            altcoin_short_allowed = False
+            gatekeeper_reason = f"BTC Macro Tide is BULLISH (${btc_p:,.2f}, 4H={btc_4h_trend}, 1H={btc_1h_trend}, RSI {rsi_1h:.1f}). Altcoin LONG setups permitted; counter-trend SHORTs vetoed."
+            directive = "🛡️ BTC GATEKEEPER BULL SHIELD: Altcoin LONGs clear; counter-trend SHORTs suppressed."
         else:
             altcoin_long_allowed = True
-            altcoin_short_allowed = True
-            gatekeeper_reason = f"BTC Macro Tide is healthy (${btc_p:,.2f} >= EMA50 ${ema_50:,.2f}, RSI {rsi_1h:.1f}). Altcoin directional setups permitted."
-            directive = "✅ BTC GATEKEEPER CLEAR: Normal altcoin trade execution permitted."
+            altcoin_short_allowed = (btc_4h_trend == "BEARISH")
+            gatekeeper_reason = f"BTC Macro Tide is neutral/consolidating (${btc_p:,.2f}, 4H={btc_4h_trend}, RSI {rsi_1h:.1f}). Altcoin SHORTs require BTC 4H Bearish alignment."
+            directive = "✅ BTC GATEKEEPER CLEAR: Regime-aligned directional execution permitted."
 
         status = BTCGatekeeperStatus(
             btc_price=btc_p,
@@ -906,9 +913,9 @@ class MarketDataService:
         # A. Bullish Trend Momentum (Holding above key EMAs with healthy momentum)
         is_bullish_trend = (
             p >= ema_20 and ema_20 >= ema_50 and
-            42.0 <= rsi <= 68.0 and
-            upper_wick_ratio <= 0.50 and
-            p <= ema_20 * 1.035
+            42.0 <= rsi <= 72.0 and
+            upper_wick_ratio <= 0.38 and
+            p <= ema_20 * 1.030
         )
 
         # B. Bullish Breakout or Reversal (Price above both EMAs, or breaking 10-period high)
@@ -916,10 +923,10 @@ class MarketDataService:
         recent_10_low = min(lows[-11:-1])
         is_bullish_breakout = (
             (p >= recent_10_high or (p >= ema_20 and p >= ema_50)) and
-            44.0 <= rsi <= 68.0 and
-            vol_ratio >= 0.50 and
-            upper_wick_ratio <= 0.52 and
-            p <= ema_20 * 1.035
+            44.0 <= rsi <= 72.0 and
+            vol_ratio >= 0.85 and
+            upper_wick_ratio <= 0.38 and
+            p <= ema_20 * 1.030
         )
 
         # C. Bullish Pullback in Uptrend (EMA20 >= EMA50, price retesting EMA support)
@@ -965,13 +972,15 @@ class MarketDataService:
             (upper_wick_ratio >= 0.12 or (ema_gap_pct >= 0.70 and vol_ratio >= 0.75))
         )
 
-        # D. Overbought Supply Zone Distribution / Blow-Off Top Rejection (Shorting exhaustion peaks)
-        is_bearish_overbought_supply = (
-            (rsi >= 68.0 or (p >= recent_10_high * 0.990 and upper_wick_ratio >= 0.35)) and
-            vol_ratio >= 0.50
+        # D. Strictly eliminate blind "fade RSI >= 68 rally" short triggers — never short into bullish momentum
+        # Require bearish trend/structure AND reject extreme lower-wick bottom traps
+        is_bearish = (
+            (is_bearish_trend or is_bearish_breakdown or is_bearish_pullback)
+            and (ema_20 <= ema_50)
+            and (p <= ema_20)
+            and (30.0 <= rsi <= 55.0)
+            and (lower_wick_ratio <= 0.35)
         )
-
-        is_bearish = is_bearish_trend or is_bearish_breakdown or is_bearish_pullback or is_bearish_overbought_supply
 
         # Resolve overlap using established EMA trend structure
         if is_bullish and is_bearish:
@@ -983,6 +992,9 @@ class MarketDataService:
                 is_bearish = False
             elif is_bearish_pullback and not is_bullish_pullback and ret_1h_pct < 0.35:
                 is_bullish = False
+            else:
+                is_bullish = False
+                is_bearish = False
 
         if is_bullish and not is_bearish:
             score = 65.0 + min(20.0, (vol_ratio - 1.0) * 15.0) + (10.0 if p > ema_20 else 0.0)

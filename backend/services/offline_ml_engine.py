@@ -184,8 +184,8 @@ def _build_candle_features_and_labels_njit(
     volumes: np.ndarray,
     knowledge_long_bias: float,
     knowledge_short_bias: float,
-    sl_atr_mult: float = 1.4,
-    tp1_rr: float = 1.45,
+    sl_atr_mult: float = 1.8,
+    tp1_rr: float = 1.50,
     max_horizon: int = 48,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
@@ -234,8 +234,8 @@ def _build_candle_features_and_labels_njit(
         m_bear_acc = 1.0 if (macd_hist[i] < 0.0 and macd_hist[i] < macd_hist[i - 1]) else (-1.0 if macd_hist[i] > 0.0 else 0.0)
 
         sl_dist = atr_val * sl_atr_mult
-        if sl_dist < c * 0.008:
-            sl_dist = c * 0.008
+        if sl_dist < c * 0.015:
+            sl_dist = c * 0.015
         elif sl_dist > c * 0.022:
             sl_dist = c * 0.022
         tp_dist = sl_dist * tp1_rr
@@ -308,12 +308,12 @@ def run_offline_ml_numba_backtest(
     prob_long: np.ndarray,
     prob_short: np.ndarray,
     prob_threshold: float = 0.45,
-    sl_atr_mult: float = 1.4,
-    tp1_rr: float = 1.45,
-    tp2_rr: float = 3.5,
-    partial_scale: float = 0.50,
+    sl_atr_mult: float = 1.8,
+    tp1_rr: float = 1.50,
+    tp2_rr: float = 5.5,
+    partial_scale: float = 0.25,
     chand_mult: float = 2.8,
-    be_floor_pct: float = 0.35,
+    be_floor_pct: float = 0.25,
     leverage: float = 4.0,
     allocation_pct: float = 0.15,
     taker_fee_pct: float = 0.0005,
@@ -464,8 +464,8 @@ def run_offline_ml_numba_backtest(
                 entry_fee = pos_size * maker_fee_pct
                 cash -= (pos_margin + entry_fee)
                 sl_dist = cur_atr * sl_atr_mult
-                if sl_dist < c * 0.008:
-                    sl_dist = c * 0.008
+                if sl_dist < c * 0.015:
+                    sl_dist = c * 0.015
                 elif sl_dist > c * 0.022:
                     sl_dist = c * 0.022
                 tp1_dist = sl_dist * tp1_rr
@@ -612,19 +612,23 @@ class OfflineMLEngine:
         out: Dict[str, List] = {}
         async with httpx.AsyncClient(timeout=httpx.Timeout(10.0)) as client:
             for sym in symbols:
+                latest_2y = CANDLE_DIR / f"{sym}_1h_730d_latest.json"
                 latest_f = CANDLE_DIR / f"{sym}_1h_365d_latest.json"
                 base_f = CANDLE_DIR / f"{sym}_1h_365d.json"
                 rows = None
-                if latest_f.exists() and (time.time() - latest_f.stat().st_mtime) < 86400:
-                    try:
-                        rows = json.load(open(latest_f))
-                    except Exception:
-                        rows = None
+                for cand_f in (latest_2y, latest_f):
+                    if cand_f.exists() and (time.time() - cand_f.stat().st_mtime) < 86400 * 7:
+                        try:
+                            rows = json.load(open(cand_f))
+                            if rows and len(rows) > 300:
+                                break
+                        except Exception:
+                            rows = None
                 if not rows:
                     try:
                         end_ms = int(time.time() * 1000)
                         step_ms = 3600 * 1000
-                        cur_start = end_ms - (365 * 24 * step_ms)
+                        cur_start = end_ms - (730 * 24 * step_ms)
                         fetched = []
                         while cur_start < end_ms:
                             url = f"https://data-api.binance.vision/api/v3/klines?symbol={sym}&interval=1h&startTime={cur_start}&limit=1000"
@@ -643,7 +647,7 @@ class OfflineMLEngine:
                         if len(fetched) >= 500:
                             dedup = {int(x[0]): x for x in fetched}
                             rows = [dedup[k] for k in sorted(dedup.keys())]
-                            with open(latest_f, "w") as f:
+                            with open(latest_2y, "w") as f:
                                 json.dump(rows, f)
                     except Exception:
                         rows = None
@@ -822,6 +826,46 @@ class OfflineMLEngine:
         p_gbdt = self._sigmoid(f_b)
         return 0.45 * p_log + 0.55 * p_gbdt
 
+    def _map_mtf_trends_to_1h(self, sym: str, ts_1h: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        """Map strictly closed 4H and 1D EMA20/EMA50 trend regimes (+1/-1/0) onto 1H bar timestamps."""
+        n = len(ts_1h)
+        t4 = np.zeros(n, dtype=np.int8)
+        t1 = np.zeros(n, dtype=np.int8)
+
+        def _load_tf(interval: str, lag_ms: int, out_arr: np.ndarray):
+            f730 = CANDLE_DIR / f"{sym}_{interval}_730d_latest.json"
+            f365 = CANDLE_DIR / f"{sym}_{interval}_365d_latest.json"
+            fpath = f730 if f730.exists() else (f365 if f365.exists() else None)
+            if not fpath:
+                return
+            try:
+                rows = json.load(open(fpath))
+                if not rows or len(rows) < 55:
+                    return
+                tss = np.array([int(r[0]) for r in rows], dtype=np.int64)
+                cls = np.array([float(r[4]) for r in rows], dtype=np.float64)
+                e20 = _ema_series_njit(cls, 20)
+                e50 = _ema_series_njit(cls, 50)
+                raw = np.zeros(len(cls), dtype=np.int8)
+                for j in range(len(cls)):
+                    if e20[j] > e50[j] and cls[j] >= e50[j]:
+                        raw[j] = 1
+                    elif e20[j] < e50[j] and cls[j] <= e50[j]:
+                        raw[j] = -1
+                k = 0
+                for i in range(n):
+                    ti = int(ts_1h[i])
+                    while k + 1 < len(tss) and tss[k + 1] + lag_ms <= ti:
+                        k += 1
+                    if tss[k] + lag_ms <= ti:
+                        out_arr[i] = raw[k]
+            except Exception:
+                pass
+
+        _load_tf("4h", 3 * 3600 * 1000, t4)
+        _load_tf("1d", 23 * 3600 * 1000, t1)
+        return t4, t1
+
     async def train_and_backtest_daily(self, force: bool = False, source_data_dir: Optional[Path] = None) -> Dict[str, Any]:
         from backend.config import settings
         if not getattr(settings, "ENABLE_LOCAL_ML_TRAINING", True):
@@ -839,7 +883,9 @@ class OfflineMLEngine:
         t0 = time.time()
         try:
             priors = self._extract_knowledge_priors(source_data_dir=source_data_dir)
-            candles_map = await self._ensure_candle_data(["BTCUSDT", "ETHUSDT", "XRPUSDT"])
+            candles_map = await self._ensure_candle_data([
+                "BTCUSDT", "ETHUSDT", "XRPUSDT", "SOLUSDT", "BNBUSDT", "ADAUSDT", "DOGEUSDT", "AVAXUSDT"
+            ])
             if not candles_map:
                 self.is_training = False
                 return {"status": "error", "message": "No historical candle data available"}
@@ -883,6 +929,9 @@ class OfflineMLEngine:
                 y_train_parts.append(y_tr)
                 w_train_parts.append(np.ones(len(y_tr), dtype=np.float64))
 
+                ts_int = np.array([int(r[0]) for r in rows], dtype=np.int64)
+                t4_arr, t1_arr = self._map_mtf_trends_to_1h(sym, ts_int)
+
                 test_start = max(205, split_bar)
                 n_test = len(closes) - test_start
                 if n_test > 100:
@@ -890,6 +939,8 @@ class OfflineMLEngine:
                     X_oos_short = np.zeros((n_test, 16), dtype=np.float64)
                     gate_l = np.zeros(n_test, dtype=np.int64)
                     gate_s = np.zeros(n_test, dtype=np.int64)
+                    has_4h = bool(np.any(t4_arr != 0))
+                    has_1d = bool(np.any(t1_arr != 0))
                     for k_i, bi in enumerate(range(test_start, len(closes))):
                         c = closes[bi]
                         br = highs[bi] - lows[bi]
@@ -898,12 +949,20 @@ class OfflineMLEngine:
                         vr = min(4.0, vols[bi] / vsma[bi]) if vsma[bi] > 0 else 1.0
                         r1 = (c - closes[bi - 1]) / closes[bi - 1] * 100.0
                         r4 = (c - closes[bi - 4]) / closes[bi - 4] * 100.0
+                        dist_e20 = abs(c - e20[bi]) / e20[bi] if e20[bi] > 0 else 0.0
                         m_b = (m_hist[bi] > 0 and m_hist[bi] > m_hist[bi - 1] and m_hist[bi - 1] > m_hist[bi - 2])
                         m_s = (m_hist[bi] < 0 and m_hist[bi] < m_hist[bi - 1] and m_hist[bi - 1] < m_hist[bi - 2])
+                        high12 = float(np.max(highs[bi - 12 : bi]))
+                        low12 = float(np.min(lows[bi - 12 : bi]))
+                        brk_b = (c > high12) and (m_hist[bi] > 0)
+                        brk_s = (c < low12) and (m_hist[bi] < 0)
 
-                        if m_b and c > e200[bi] and e20[bi] > e50[bi] and adx[bi] >= 16.0 and vr >= 0.90 and (44.0 <= rsi[bi] <= 68.0) and uw <= 0.35:
+                        mtf_l_ok = (not has_4h or t4_arr[bi] == 1) and (not has_1d or t1_arr[bi] != -1)
+                        mtf_s_ok = (not has_4h or t4_arr[bi] == -1) and (not has_1d or t1_arr[bi] == -1)
+
+                        if mtf_l_ok and (m_b or brk_b) and dist_e20 <= 0.030 and c > e200[bi] and e20[bi] > e50[bi] and c > e20[bi] and adx[bi] >= 18.0 and vr >= 1.15 and (45.0 <= rsi[bi] <= 68.0) and uw <= 0.35:
                             gate_l[k_i] = 1
-                        if m_s and c < e200[bi] and e20[bi] < e50[bi] and adx[bi] >= 16.0 and vr >= 0.90 and (32.0 <= rsi[bi] <= 56.0) and lw <= 0.35:
+                        if mtf_s_ok and (m_s or brk_s) and dist_e20 <= 0.030 and c < e200[bi] and e20[bi] < e50[bi] and c < e20[bi] and adx[bi] >= 18.0 and vr >= 1.15 and (30.0 <= rsi[bi] <= 54.0) and lw <= 0.35:
                             gate_s[k_i] = 1
 
                         sweet_l = 1.0 if (44.0 <= rsi[bi] <= 68.0) else -1.0
@@ -962,7 +1021,7 @@ class OfflineMLEngine:
             best_report: Dict[str, Any] = {}
             best_thr = 0.42
 
-            for thr in [0.42, 0.46, 0.50, 0.52, 0.53, 0.54, 0.545, 0.55, 0.555, 0.56, 0.57, 0.58, 0.60]:
+            for thr in [0.42, 0.43, 0.435, 0.44, 0.445, 0.45, 0.46, 0.48, 0.50, 0.52, 0.54, 0.56, 0.58]:
                 tot_tr, tot_w, tot_pnl, pf_sum = 0, 0, 0.0, 0.0
                 max_dd = 0.0
                 per_asset = {}
@@ -1128,6 +1187,19 @@ class OfflineMLEngine:
         else:
             sig = "HOLD"
             conf = round(max(30.0, 48.0 - abs(p_long - p_short) * 40.0), 1)
+
+        # Anti-counter-trend guard inside Offline ML inference
+        if mtf_data:
+            s1d_obj = getattr(mtf_data, "screen_1d", None) if not isinstance(mtf_data, dict) else mtf_data.get("screen_1d")
+            s4h_obj = getattr(mtf_data, "screen_4h", None) if not isinstance(mtf_data, dict) else mtf_data.get("screen_4h")
+            t1d_ml = getattr(s1d_obj, "trend", "NEUTRAL") if s1d_obj and not isinstance(s1d_obj, dict) else (s1d_obj.get("trend", "NEUTRAL") if isinstance(s1d_obj, dict) else "NEUTRAL")
+            t4h_ml = getattr(s4h_obj, "trend", "NEUTRAL") if s4h_obj and not isinstance(s4h_obj, dict) else (s4h_obj.get("trend", "NEUTRAL") if isinstance(s4h_obj, dict) else "NEUTRAL")
+            if sig == "SELL" and (t1d_ml != "BEARISH" or t4h_ml != "BEARISH"):
+                sig = "HOLD"
+                conf = 45.0
+            elif sig == "BUY" and (t1d_ml == "BEARISH" and t4h_ml == "BEARISH"):
+                sig = "HOLD"
+                conf = 45.0
 
         ml_strong_directional = sig in ("BUY", "SELL") and conf >= 70.0
         ml_strong_veto = sig == "HOLD" and max(p_long, p_short) < 0.36

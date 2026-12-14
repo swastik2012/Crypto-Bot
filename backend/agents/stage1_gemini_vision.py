@@ -61,10 +61,10 @@ CRITICAL DIRECTIVES FOR MAXIMUM PROFITABILITY:
    - Strictly veto any counter-trend trade fighting the 1D Macro Tide.
 3. PRECISE ASYMMETRIC VOLATILITY-ADAPTIVE EXECUTION TARGETS (DYNAMIC ATR GEOMETRY):
    - suggested_entry: Optimal limit/market entry zone at the edge of the demand/supply order block.
-   - take_profit_1: Dynamic ATR Target 1 (2.0x ATR_14). 50% scale-out level with trailing stop locked to break-even.
-   - take_profit_2: Dynamic ATR Target 2 (4.0x ATR_14) macro expansion runner to capture maximum volatility trend.
-   - stop_loss: Structural invalidation placed safely beyond key swing order blocks (1.5x ATR_14 distance, clamped between 1.2% min and 5.5% max).
-   - STRICT ASYMMETRY RULE: Minimum 1:1.20 R:R to TP1, and >= 1:2.40 blended R:R to TP2. If R:R < 1.20, reject as "NEUTRAL".
+   - take_profit_1: Dynamic ATR Target 1 (1.50x SL distance). 25% scale-out level with trailing stop locked at buffered profit floor.
+   - take_profit_2: Dynamic ATR Target 2 (5.50x SL distance) macro expansion runner to capture maximum volatility trend.
+   - stop_loss: Structural invalidation placed safely beyond key swing order blocks (1.8x ATR_14 distance, clamped between 1.5% min and 2.2% max).
+   - STRICT ASYMMETRY RULE: Minimum 1:1.50 R:R to TP1, and >= 1:5.50 blended R:R to TP2. Never counter-trend short when 1D/4H are bullish or neutral. If R:R < 1.50, reject as "NEUTRAL".
 
 Return ONLY a valid JSON object matching this schema:
 {
@@ -122,6 +122,7 @@ def _to_mtf_schema(mtf) -> MultiTimeframeConfluenceSchema:
             key_supply_zone=list(s.key_supply_zone),
             structure_signal=s.structure_signal,
             volatility_atr=s.volatility_atr,
+            fresh_ema_cross=getattr(s, "fresh_ema_cross", "NONE"),
             summary=s.summary,
         )
     return MultiTimeframeConfluenceSchema(
@@ -327,24 +328,25 @@ async def run_stage1_gemini_vision(
     struct_4h_trend = mtf_raw.screen_4h.trend
     trigger_15m_trend = mtf_raw.screen_15m.trend
 
-    # Honor Triple-Screen Confluence or evaluate symmetric multi-timeframe rules
+    # Honor Triple-Screen Confluence or evaluate regime-aligned multi-timeframe rules
     if mtf_raw.confluence_direction in ["SHORT", "LONG"]:
         direction = mtf_raw.confluence_direction
     elif macro_1d_trend == "BULLISH":
-        if struct_4h_trend == "BULLISH" or trigger_15m_trend == "BULLISH" or change_24h > 1.0:
+        if struct_4h_trend == "BULLISH" or (trigger_15m_trend == "BULLISH" and change_24h > 0.5):
             direction = "LONG"
         else:
             direction = "NEUTRAL"
     elif macro_1d_trend == "BEARISH":
-        if struct_4h_trend == "BEARISH" or trigger_15m_trend == "BEARISH" or change_24h < -1.0:
+        # Strict 2Y Numba rule: SHORT requires BOTH 1D == BEARISH and 4H == BEARISH!
+        if struct_4h_trend == "BEARISH":
             direction = "SHORT"
+        elif struct_4h_trend == "BULLISH" and trigger_15m_trend == "BULLISH":
+            direction = "LONG"
         else:
             direction = "NEUTRAL"
     else:
-        # 1D Macro is NEUTRAL / Equilibrium: Symmetric thresholds for Short & Long
-        if (struct_4h_trend == "BEARISH" or trigger_15m_trend == "BEARISH") and change_24h < 0.0:
-            direction = "SHORT"
-        elif (struct_4h_trend == "BULLISH" or trigger_15m_trend == "BULLISH") and change_24h > 0.0:
+        # 1D Macro is NEUTRAL / Equilibrium: only allow 4H Bullish expansions; never blind short without dual bear regime
+        if struct_4h_trend == "BULLISH" and change_24h > 0.0:
             direction = "LONG"
         else:
             direction = "NEUTRAL"

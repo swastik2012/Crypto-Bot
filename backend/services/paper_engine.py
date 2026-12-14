@@ -375,18 +375,16 @@ class VirtualPaperEngine:
             pos.unrealized_pnl = round(pos.margin_used * (pos.unrealized_pnl_pct / 100.0), 2)
 
             # ==============================================================
-            # 🚀 INSTITUTIONAL 50% TP1 SCALE-OUT & ZERO-RISK RUNNER ENGINE
+            # 🚀 2Y NUMBA-VALIDATED 25% TP1 SCALE-OUT & 75% TREND RUNNER ENGINE
             # ==============================================================
-            # 🚀 INSTITUTIONAL 50% TP1 SCALE-OUT & ZERO-RISK RUNNER ENGINE
-            # ==============================================================
-            # Check Take-Profit 1 Partial Scale-Out (50% scale-out + 35% Breakeven Lock)
+            # Check Take-Profit 1 Partial Scale-Out (25% scale-out + 25% Buffered Profit Lock)
             if pos.take_profit_1:
                 tp1_hit = (pos.side == PositionSide.LONG and current_price >= pos.take_profit_1) or \
                           (pos.side == PositionSide.SHORT and current_price <= pos.take_profit_1)
                 if tp1_hit:
-                    # 1. Realize 50% profits with real exit fees and TDS
-                    partial_ratio = 0.50
-                    remaining_ratio = 0.50
+                    # 1. Realize 25% profits with real exit fees and TDS, leaving 75% to ride the runner
+                    partial_ratio = 0.25
+                    remaining_ratio = 0.75
                     scaled_margin = pos.margin_used * partial_ratio
                     scaled_notional = pos.size_usd * partial_ratio
                     if pos.side == PositionSide.LONG:
@@ -396,7 +394,7 @@ class VirtualPaperEngine:
                     
                     gross_pnl = scaled_margin * scaled_pnl_pct
                     
-                    # Fee Calculation for 50% exit (Resting Take-Profit Limit order gets Maker execution)
+                    # Fee Calculation for 25% exit (Resting Take-Profit Limit order gets Maker execution)
                     fee_preset = fee_service.determine_preset(self.quote_currency)
                     exit_fee_info = fee_service.calculate_exit_fee_and_tax(scaled_notional, fee_preset, is_closing_trade=True, is_maker=True)
                     exit_fee = exit_fee_info["trading_fee_usd"]
@@ -433,15 +431,15 @@ class VirtualPaperEngine:
                         tds_deducted=round(tds_fee, 4),
                         net_realized_pnl=round(net_pnl, 2),
                         exchange_name=exit_fee_info["exchange"],
-                        exit_reason="TP1_SCALE_OUT_50%",
+                        exit_reason="TP1_SCALE_OUT_25%",
                         opened_at=pos.opened_at,
                         closed_at=time.time(),
-                        agent_rationale=f"50% scaled out at TP1 ({pos.take_profit_1}). Fee: ${exit_fee:,.2f}, TDS: ${tds_fee:,.2f}. Remaining 50% runner activated with Adaptive Chandelier ATR Trailing Stop."
+                        agent_rationale=f"25% scaled out at TP1 ({pos.take_profit_1}). Fee: ${exit_fee:,.2f}, TDS: ${tds_fee:,.2f}. Remaining 75% runner activated with Adaptive Chandelier ATR Trailing Stop."
                     )
                     self.trade_history.append(scale_record)
                     closed_trades.append(scale_record)
 
-                    # 2. Adjust remaining runner position (50% remains)
+                    # 2. Adjust remaining runner position (75% remains)
                     pos.size_usd = round(pos.size_usd * remaining_ratio, 2)
                     pos.quantity = round(pos.quantity * remaining_ratio, 6)
                     pos.margin_used = round(pos.margin_used * remaining_ratio, 2)
@@ -452,10 +450,10 @@ class VirtualPaperEngine:
                     pos.trailing_stop_active = True
 
                     # 3. Lock Stop Loss with Buffered Profit Cushion (Phase 1)
-                    # Secures 35% of the distance to TP1 above entry (or below entry for Short),
-                    # guaranteeing the runner exits in real net profit while giving breathing room for retests.
+                    # Secures 25% of the distance to TP1 above entry (or below entry for Short),
+                    # protecting runner net profit while avoiding premature shakeouts on normal retests.
                     gain_tp1 = abs(tp1_target_executed - pos.entry_price)
-                    buffered_gain = gain_tp1 * 0.35
+                    buffered_gain = gain_tp1 * 0.25
                     prec = 4 if current_price < 1 else 2
                     if pos.side == PositionSide.LONG:
                         pos.stop_loss = round(pos.entry_price + buffered_gain, prec)
@@ -482,7 +480,7 @@ class VirtualPaperEngine:
                     # Otherwise, floor is entry break-even (1.001)
                     if pos.tp1_hit_price:
                         gain_tp1 = abs(pos.tp1_hit_price - pos.entry_price)
-                        be_floor = round(pos.entry_price + (gain_tp1 * 0.35), prec)
+                        be_floor = round(pos.entry_price + (gain_tp1 * 0.25), prec)
                     else:
                         be_floor = round(pos.entry_price * 1.001, prec)
                     target_stop = max(chandelier_exit, be_floor)
@@ -499,7 +497,7 @@ class VirtualPaperEngine:
                     # Otherwise, ceiling is entry break-even (0.999)
                     if pos.tp1_hit_price:
                         gain_tp1 = abs(pos.tp1_hit_price - pos.entry_price)
-                        be_ceiling = round(pos.entry_price - (gain_tp1 * 0.35), prec)
+                        be_ceiling = round(pos.entry_price - (gain_tp1 * 0.25), prec)
                     else:
                         be_ceiling = round(pos.entry_price * 0.999, prec)
                     target_stop = min(chandelier_exit, be_ceiling)

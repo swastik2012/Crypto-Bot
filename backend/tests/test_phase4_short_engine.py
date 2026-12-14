@@ -52,16 +52,16 @@ async def test_phase4_symmetric_short_engine():
     print(f"  • Price Tick $2,650.00: Floating PnL = +${pos.unrealized_pnl:,.2f} (+{pos.unrealized_pnl_pct}%)")
     assert pos.unrealized_pnl > 0, "Short floating PnL must be positive as price drops"
 
-    # Step B: Drop to $2,600 -> TP1 Hit! (50% scale-out, buffered profit ceiling locked)
+    # Step B: Drop to $2,600 -> TP1 Hit! (25% scale-out, buffered profit ceiling locked)
     tp1_closed = test_engine.evaluate_price_ticks({"ETH/USDT": 2600.0})
-    assert len(tp1_closed) == 1, "TP1 must execute 50% scale out"
-    assert tp1_closed[0].exit_reason == "TP1_SCALE_OUT_50%"
+    assert len(tp1_closed) == 1, "TP1 must execute 25% scale out"
+    assert tp1_closed[0].exit_reason == "TP1_SCALE_OUT_25%"
     assert tp1_closed[0].realized_pnl > 0, "TP1 realized PnL must be positive"
     print(f"  • Price Tick $2,600.00: TP1 Hit! Realized PnL = +${tp1_closed[0].realized_pnl:,.2f} (+{tp1_closed[0].realized_pnl_pct}%)")
 
     runner = test_engine.open_positions[pos.position_id]
     print(f"  • Runner State: Trailing SL = ${runner.stop_loss:,.2f} (Entry=$2,700.00, TP1=$2,600.00)")
-    assert runner.stop_loss <= 2665.0, f"Runner SL must be locked in profit below entry ceiling $2,665.00, got {runner.stop_loss}"
+    assert runner.stop_loss <= 2675.0, f"Runner SL must be locked in profit below entry ceiling $2,675.00, got {runner.stop_loss}"
 
     # Step C: Heavy Dump to $2,500.00 -> Chandelier ratchets downward to lock massive profit!
     # Lowest seen = $2,500.00, ATR = 25.0, Mult = 2.0 -> Chandelier exit = 2,500 + 50 = $2,550.00

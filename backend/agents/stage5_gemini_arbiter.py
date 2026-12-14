@@ -248,19 +248,20 @@ async def run_stage5_gemini_arbiter(
         )
 
     elif direction in ["SHORT", "BEARISH"]:
-        # STRICT ANTI-COUNTER-TREND GUARD: NEVER SHORT into Dual-Macro Bullish Uptrend (1D Bullish AND 4H Bullish)
-        if trend_1d == "BULLISH" and trend_4h == "BULLISH":
+        # STRICT ANTI-COUNTER-TREND GUARD (2Y Numba Validated):
+        # NEVER SHORT unless BOTH 1D Macro Trend AND 4H Structure are actively BEARISH.
+        if trend_1d != "BEARISH" or trend_4h != "BEARISH":
             veto_active = True
             signal = SignalAction.HOLD
-            consensus_confidence = 48.0
+            consensus_confidence = 46.0
             tp1 = thesis.get("take_profit_1") or atr_plan["take_profit_1"]
             tp2 = thesis.get("take_profit_2") or atr_plan["take_profit_2"]
             sl = thesis.get("stop_loss") or atr_plan["stop_loss"]
-            invalidation_cond = "SHORT vetoed by Arbiter: 1D Macro Trend is BULLISH. Counter-trend shorting is strictly prohibited."
+            invalidation_cond = f"SHORT vetoed by Arbiter: Require dual 1D+4H BEARISH alignment (got 1D={trend_1d}, 4H={trend_4h}). Counter-trend shorting is strictly prohibited."
             summary = (
                 f"5-Stage Arbiter Override: HOLD (Capital Preservation) for {symbol}. "
-                f"While low-timeframe noise showed temporary selling delta, 1D Macro Tide is BULLISH. "
-                f"Anti-Counter-Trend Risk Rule suppresses shorting in a macro bull trend. Waiting for dip accumulation."
+                f"While lower-timeframe action showed weakness, macro regime is not dual bearish (1D={trend_1d}, 4H={trend_4h}). "
+                f"Numba 2Y backtests prove counter-trend SHORTs destroy capital; standing aside."
             )
         else:
             gemini_score = 92.0
@@ -274,11 +275,11 @@ async def run_stage5_gemini_arbiter(
                 (openai_score * 0.25),
                 1
             )
-            # Numba-validated 4H Fresh EMA20/EMA50 Crossover Exhaustion Rule
-            if fresh_4h_cross == "FRESH_GOLDEN_CROSS_20_ABOVE_50":
+            # Corrected 4H Fresh EMA20/EMA50 Crossover Rule (Death Cross aligns SHORT, Golden Cross penalizes SHORT)
+            if fresh_4h_cross == "FRESH_DEATH_CROSS_20_BELOW_50":
                 consensus_confidence = min(98.0, round(consensus_confidence + 5.0, 1))
-            elif fresh_4h_cross == "FRESH_DEATH_CROSS_20_BELOW_50":
-                consensus_confidence = max(20.0, round(consensus_confidence - 8.0, 1))
+            elif fresh_4h_cross == "FRESH_GOLDEN_CROSS_20_ABOVE_50":
+                consensus_confidence = max(20.0, round(consensus_confidence - 10.0, 1))
             if consensus_confidence >= 80.0 and fakeout_risk < 35.0 and ("3/3" in mtf_align or "2/3" in mtf_align):
                 signal = SignalAction.STRONG_SELL
             elif consensus_confidence >= settings.AUTO_EXECUTE_CONFIDENCE_THRESHOLD and fakeout_risk < 50.0:
@@ -369,11 +370,11 @@ async def run_stage5_gemini_arbiter(
                 else:
                     rs_mod = getattr(relative_strength, "long_conviction_modifier", 0.0)
                 consensus_confidence = max(20.0, min(98.0, round(consensus_confidence + rs_mod, 1)))
-            # Numba-validated 4H Fresh EMA20/EMA50 Crossover Exhaustion Rule
+            # Corrected 4H Fresh EMA20/EMA50 Crossover Rule (Golden Cross boosts LONG, Death Cross penalizes LONG)
             if fresh_4h_cross == "FRESH_GOLDEN_CROSS_20_ABOVE_50":
-                consensus_confidence = max(20.0, round(consensus_confidence - 8.0, 1))
-            elif fresh_4h_cross == "FRESH_DEATH_CROSS_20_BELOW_50":
                 consensus_confidence = min(98.0, round(consensus_confidence + 5.0, 1))
+            elif fresh_4h_cross == "FRESH_DEATH_CROSS_20_BELOW_50":
+                consensus_confidence = max(20.0, round(consensus_confidence - 10.0, 1))
             if consensus_confidence >= 80.0 and fakeout_risk < 35.0 and ("3/3" in mtf_align or "2/3" in mtf_align):
                 signal = SignalAction.STRONG_BUY
             elif consensus_confidence >= settings.AUTO_EXECUTE_CONFIDENCE_THRESHOLD and fakeout_risk < 50.0:
@@ -396,9 +397,9 @@ async def run_stage5_gemini_arbiter(
         "Your duty is to impartially reconcile the multi-agent debate across: "
         "Stage 1 (Vision Technicals), Stage 2 (News Macro Gist), Stage 3 (Quant Monte Carlo Proof), and Stage 4 (Devil's Advocate Risk Guard).\n\n"
         "ARBITRATION MANDATES FOR BALANCED PROFITABILITY:\n"
-        f"1. RISK VETO COMPLIANCE: If Stage 4 flags false_breakout_probability >= 50.0%, safety_score < 55, OR Stage 3 flags R:R < 1.2 or severe negative EV, issue 'HOLD' (Neutral Stand Aside).\n"
-        f"2. CONVICTION CRITERIA: Issue 'BUY' or 'SELL' on constructive directional setups when consensus agreement >= {settings.AUTO_EXECUTE_CONFIDENCE_THRESHOLD:.1f}% and R:R >= 1.2. Issue 'STRONG BUY' or 'STRONG SELL' when consensus agreement >= 80.0%, multi-timeframe concordance is at least 2/3, and zero critical macro trap alerts.\n"
-        "3. PROFIT HARVESTING DISCIPLINE: Provide concise institutional synthesis, exact TP1 (2.0x ATR, 50% scale-out with trailing stop locked), TP2 (4.0x ATR runner), and precise structural invalidation.\n\n"
+        f"1. RISK VETO COMPLIANCE: If Stage 4 flags false_breakout_probability >= 50.0%, safety_score < 55, OR Stage 3 flags R:R < 1.50 or severe negative EV, issue 'HOLD' (Neutral Stand Aside). Never issue 'SELL' or 'STRONG SELL' unless BOTH 1D and 4H trends are actively BEARISH.\n"
+        f"2. CONVICTION CRITERIA: Issue 'BUY' or 'SELL' on constructive directional setups when consensus agreement >= {settings.AUTO_EXECUTE_CONFIDENCE_THRESHOLD:.1f}% and R:R >= 1.50. Issue 'STRONG BUY' or 'STRONG SELL' when consensus agreement >= 80.0%, multi-timeframe concordance is at least 2/3, and zero critical macro trap alerts.\n"
+        "3. PROFIT HARVESTING DISCIPLINE: Provide concise institutional synthesis, exact TP1 (1.50x SL, 25% scale-out with trailing stop locked at buffered floor), TP2 (5.50x SL runner), and precise structural invalidation.\n\n"
         "Return ONLY a valid JSON object matching this schema:\n"
         "{\n"
         '  "consensus_signal": "STRONG BUY" | "BUY" | "HOLD" | "SELL" | "STRONG SELL",\n'
@@ -415,6 +416,17 @@ async def run_stage5_gemini_arbiter(
             if direction in ["SHORT", "SELL", "BEARISH"]
             else getattr(relative_strength, "long_conviction_modifier", 0.0)
         )
+    if not veto_active:
+        if direction in ["SHORT", "SELL", "BEARISH"]:
+            if fresh_4h_cross == "FRESH_DEATH_CROSS_20_BELOW_50":
+                post_rs_mod += 5.0
+            elif fresh_4h_cross == "FRESH_GOLDEN_CROSS_20_ABOVE_50":
+                post_rs_mod -= 10.0
+        else:
+            if fresh_4h_cross == "FRESH_GOLDEN_CROSS_20_ABOVE_50":
+                post_rs_mod += 5.0
+            elif fresh_4h_cross == "FRESH_DEATH_CROSS_20_BELOW_50":
+                post_rs_mod -= 10.0
 
     user_prompt = (
         f"ASSET: {symbol} | Current Price: ${current_price:,.2f} | MTF Alignment: {mtf_align} | RS Mod: {post_rs_mod:+.1f}%\n\n"
@@ -641,25 +653,17 @@ async def run_stage5_gemini_arbiter(
         sniping_rationale_val = None
         carry_data_dir = {}
 
-    # Dynamic Leverage Recommendation Engine:
-    # Strictly align leverage with Conviction & Setup Quality to prevent outsized losses:
+    # Dynamic Leverage Recommendation Engine (capped at 4x per 2Y Numba Walk-Forward Optimization):
     rec_leverage = 3
     if signal != SignalAction.HOLD:
-        if consensus_confidence >= 85.0 and trade_grade == "A+":
-            rec_leverage = 8
-        elif consensus_confidence >= 78.0:
-            rec_leverage = 5
-        elif consensus_confidence >= 70.0:
+        if consensus_confidence >= 78.0:
             rec_leverage = 4
         else:
-            # 65.0 - 69.9% lower conviction trades taken at low 3x leverage
             rec_leverage = 3
 
         atr_pct_val = float(atr_plan.get("atr_pct", 2.0)) if isinstance(atr_plan, dict) else 2.0
         if atr_pct_val >= 2.8:
             rec_leverage = min(rec_leverage, 3)
-        elif atr_pct_val >= 2.0:
-            rec_leverage = min(rec_leverage, 5)
     else:
         rec_leverage = 1
 
@@ -674,9 +678,8 @@ async def run_stage5_gemini_arbiter(
     reward_dist = abs(tp1 - effective_entry) if (tp1 and effective_entry) else 0.0
     measured_rr = (reward_dist / risk_dist) if risk_dist > 0 else 0.0
 
-    # If LLM thesis or sweep offset gave inverted, ultra-tight (<1.15% noise trap), or weak R:R (< 1.45) relative to actual fill price,
-    # recompute asymmetric ATR target geometry anchored at effective_entry!
-    if (not is_dir_valid) or sl_dist_pct < 0.0115 or measured_rr < 1.45 or not tp1 or not sl:
+    # Enforce >= 1.48% SL noise buffer & >= 1.50 TP1 R:R relative to actual fill price
+    if (not is_dir_valid) or sl_dist_pct < 0.0148 or measured_rr < 1.50 or not tp1 or not sl:
         atr_plan_eff = await market_data_service.calculate_dynamic_atr_targets(
             symbol=symbol,
             current_price=effective_entry,

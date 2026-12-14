@@ -145,18 +145,36 @@ class LearningMemoryService:
         if not self.learnings:
             self.learnings = [TradePostMortem(**item) for item in DEFAULT_SEED_LEARNINGS]
 
-        # Load Playbook
+        # Load Playbook (filtering stale hardcoded-price / short-on-spike trap rules)
         if PLAYBOOK_FILE.exists():
             try:
                 with open(PLAYBOOK_FILE, "r") as f:
                     pb = json.load(f)
-                    self.playbook_rules = [EvolvingTradingRule(**r) for r in pb.get("rules", [])]
+                    loaded_rules = [EvolvingTradingRule(**r) for r in pb.get("rules", [])]
+                    self.playbook_rules = [r for r in loaded_rules if self._is_valid_playbook_rule(r)]
                     self.agent_scorecards = pb.get("scorecards", self.agent_scorecards)
             except Exception as e:
                 print(f"[LearningMemory] Playbook load notice: {e}")
 
         if not self.playbook_rules:
             self._seed_initial_playbook()
+
+    def _is_valid_playbook_rule(self, rule: EvolvingTradingRule) -> bool:
+        """Reject rules with hardcoded price anchors, placeholder tokens, or blind rally-fading short biases."""
+        txt = (getattr(rule, "rule_text", "") or "").lower()
+        import re
+        # Reject hardcoded price anchors (e.g. $0.05, $1,500, $452.00, $48,000, $59311) or template variables
+        if "$p_entry" in txt or "price < 59" in txt:
+            return False
+        if re.search(r"\$\d[\d,]*(?:\.\d+)?", txt):
+            return False
+        # Reject unconditional short-on-rally / range-fading REPLICATE_EDGE biases
+        if getattr(rule, "rule_type", "") == "REPLICATE_EDGE":
+            if "initiate short" in txt or "initiate a short" in txt:
+                return False
+            if ("rsi(14) > 60" in txt or "rsi > 70" in txt or "vwap" in txt) and "short" in txt:
+                return False
+        return True
 
     def _seed_initial_playbook(self):
         self.playbook_rules = [
@@ -315,9 +333,8 @@ class LearningMemoryService:
             post_mortem.confidence_adjustment = ai_audit.confidence_adjustment
             post_mortem.analyzed_by_model = ai_audit.analyzed_by_model
 
-            # Add synthesized rule to evolving playbook
-            if rule:
-                # Avoid duplicate identical rules
+            # Add synthesized rule to evolving playbook only if valid (no hardcoded price anchors or blind fade-short biases)
+            if rule and self._is_valid_playbook_rule(rule):
                 existing = next((r for r in self.playbook_rules if r.target_asset == rule.target_asset and r.rule_type == rule.rule_type), None)
                 if existing:
                     existing.rule_text = rule.rule_text
@@ -366,7 +383,7 @@ class LearningMemoryService:
                     duration_seconds=getattr(trade, "duration_seconds", None),
                     agent_rationale=getattr(trade, "agent_rationale", None),
                 )
-                if rule:
+                if rule and self._is_valid_playbook_rule(rule):
                     self.playbook_rules.insert(0, rule)
                 audited_count += 1
             except Exception as e:
@@ -469,6 +486,7 @@ class LearningMemoryService:
 
         # Parse MTF data
         trend_1d = "NEUTRAL"
+        trend_4h = "NEUTRAL"
         has_mtf_warning = False
         if mtf_data:
             if hasattr(mtf_data, "screen_1d"):
@@ -476,6 +494,12 @@ class LearningMemoryService:
                 trend_1d = getattr(s1d, "trend", "NEUTRAL") if s1d else "NEUTRAL"
             elif isinstance(mtf_data, dict) and "screen_1d" in mtf_data:
                 trend_1d = mtf_data["screen_1d"].get("trend", "NEUTRAL")
+
+            if hasattr(mtf_data, "screen_4h"):
+                s4h = getattr(mtf_data, "screen_4h")
+                trend_4h = getattr(s4h, "trend", "NEUTRAL") if s4h else "NEUTRAL"
+            elif isinstance(mtf_data, dict) and "screen_4h" in mtf_data:
+                trend_4h = mtf_data["screen_4h"].get("trend", "NEUTRAL")
 
             has_mtf_warning = bool(
                 getattr(mtf_data, "counter_trend_warning", False)
@@ -500,18 +524,24 @@ class LearningMemoryService:
                 )
 
         # Check Rule 2 (learn_001 / MTF Counter-Trend Failure)
-        # e.g., Never execute SHORT positions when 1D Screen is Bullish
+        # Never execute SHORT positions unless BOTH 1D and 4H Screens are Bearish
         if side_upper in ["SELL", "SHORT"]:
-            if trend_1d == "BULLISH" or has_mtf_warning:
+            mtf_blocks_short = (
+                trend_1d == "BULLISH"
+                or trend_4h == "BULLISH"
+                or has_mtf_warning
+                or (mtf_data is not None and (trend_1d != "BEARISH" or trend_4h != "BEARISH"))
+            )
+            if mtf_blocks_short:
                 return PlaybookVetoSchema(
                     is_vetoed=True,
                     rule_id="learn_001",
                     rule_type="MTF_CONFLUENCE",
-                    rule_text="Never execute SHORT positions when 1D Screen is Bullish unless 4H demand floor has decisively closed below with expanding sell volume.",
+                    rule_text="Never execute SHORT positions unless both 1D Macro Tide and 4H Structure are actively BEARISH.",
                     target_asset=clean_sym,
-                    veto_reason=f"⛔ AI PLAYBOOK VETO [learn_001]: Attempting SHORT while 1D Macro Tide is BULLISH on {clean_sym}. Historically led to -3.4% stop out via institutional ETF flows.",
+                    veto_reason=f"⛔ AI PLAYBOOK VETO [learn_001]: Attempting SHORT without dual 1D+4H BEARISH alignment on {clean_sym} (1D={trend_1d}, 4H={trend_4h}).",
                     confidence_penalty=50.0,
-                    actionable_directive="Never short against 1D Bullish Macro Tide without confirmed 4H structural breakdown.",
+                    actionable_directive="Require both 1D and 4H Bearish confirmation before shorting.",
                 )
 
         # Check Rule 3 (pb_001: High Predatory Liquidation Trap on Breakout)

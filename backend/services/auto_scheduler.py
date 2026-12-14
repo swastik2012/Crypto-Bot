@@ -345,6 +345,19 @@ class AutoTradingScheduler:
                     if not getattr(btc_status, "altcoin_long_allowed", True):
                         btc_gate_pass = False
                         print(f"[AutoTrader BTC Gatekeeper] {pair} LONG blocked: BTC trend is {getattr(btc_status, 'btc_trend_1h', 'BEARISH')} ({getattr(btc_status, 'gatekeeper_verdict', '')})")
+                elif is_altcoin and is_short and btc_status:
+                    if not getattr(btc_status, "altcoin_short_allowed", True):
+                        btc_gate_pass = False
+                        print(f"[AutoTrader BTC Gatekeeper] {pair} SHORT blocked: {getattr(btc_status, 'gatekeeper_reason', 'BTC macro bullish/neutral suppresses altcoin shorts')}")
+
+                # Strict 2Y Numba MTF Regime Check for SHORTs (1D == BEARISH AND 4H == BEARISH required)
+                mtf_obj = getattr(response, "mtf_confluence", None)
+                if is_short and mtf_obj:
+                    s1d = getattr(getattr(mtf_obj, "screen_1d", None), "trend", "NEUTRAL")
+                    s4h = getattr(getattr(mtf_obj, "screen_4h", None), "trend", "NEUTRAL")
+                    if s1d != "BEARISH" or s4h != "BEARISH":
+                        directional_gate_pass = False
+                        print(f"[AutoTrader MTF Gate] {pair} SHORT blocked: require dual 1D+4H BEARISH alignment (1D={s1d}, 4H={s4h}).")
 
                 # ========================================================
                 # 🛑 RISK GUARD 6: AI Trade Learner Playbook Veto
@@ -407,11 +420,24 @@ class AutoTradingScheduler:
                             cluster_gate_pass = False
                             print(f"[AutoTrader Co-Movement Gate] {pair} BUY blocked: BTC/XRP/ETH cluster moving simultaneously BEARISH.")
 
+                # Correlated Same-Direction Heat Guard: max 3 same-direction positions (max 5 open total)
+                max_same_dir = 3
+                long_open_cnt = sum(1 for p in paper_engine.open_positions.values() if p.side == PositionSide.LONG)
+                short_open_cnt = sum(1 for p in paper_engine.open_positions.values() if p.side == PositionSide.SHORT)
+                dir_cap_pass = True
+                if is_buy and long_open_cnt >= max_same_dir:
+                    dir_cap_pass = False
+                    print(f"[AutoTrader Heat Guard] {pair} BUY blocked: {long_open_cnt}/{max_same_dir} LONG positions already active.")
+                elif is_short and short_open_cnt >= max_same_dir:
+                    dir_cap_pass = False
+                    print(f"[AutoTrader Heat Guard] {pair} SHORT blocked: {short_open_cnt}/{max_same_dir} SHORT positions already active.")
+
                 can_execute = (
                     confidence >= settings.AUTO_EXECUTE_CONFIDENCE_THRESHOLD and
                     (is_buy or is_short) and
                     not already_open and
                     not portfolio_full and
+                    dir_cap_pass and
                     deepseek_gate_pass and
                     directional_gate_pass and
                     btc_gate_pass and
@@ -432,39 +458,15 @@ class AutoTradingScheduler:
 
                     plan_lev = plan.get("recommended_leverage") if isinstance(plan, dict) else getattr(plan, "recommended_leverage", None)
                     if not plan_lev or int(plan_lev) < 1:
-                        plan_lev = (
-                            8 if confidence >= 85.0
-                            else (5 if confidence >= 78.0 else (4 if confidence >= 70.0 else 3))
-                        )
-                    max_sys_lev = getattr(paper_engine, "max_leverage", 20)
+                        plan_lev = 4 if confidence >= 78.0 else 3
+                    max_sys_lev = min(4, getattr(paper_engine, "max_leverage", 4))
                     chosen_leverage = min(max(1, int(plan_lev)), max_sys_lev)
 
-                    target_pct = (
-                        0.22 if confidence >= 85.0
-                        else (0.18 if confidence >= 78.0 else (0.15 if confidence >= 70.0 else 0.12))
-                    )
-                    default_auto_size = max(1200.0, round(eq * target_pct, 2))
-                    max_notional_cap = max(1200.0, round(eq * 0.25, 2))
-                    raw_pos_size = plan.get("recommended_position_usd", default_auto_size) if isinstance(plan, dict) else getattr(plan, "recommended_position_usd", default_auto_size)
-                    # raw_pos_size is notional allocation; cap strictly at 25% equity (no double leverage multiply)
-                    pos_size = min(max_notional_cap, max(default_auto_size, raw_pos_size)) if raw_pos_size > 0 else default_auto_size
-
-                    # Maintain 15% cash reserve buffer for margin stability
-                    safe_cash_buffer = eq * 0.15
-                    usable_cash = max(100.0, avail_cash - safe_cash_buffer)
-                    if (pos_size / chosen_leverage) > usable_cash:
-                        pos_size = round(usable_cash * chosen_leverage, 2)
-
-                    entry_p = plan.get("recommended_entry", current_price) if isinstance(plan, dict) else getattr(plan, "recommended_entry", current_price)
-                    kelly_pct = round((pos_size / eq) * 100, 1) if eq > 0 else 8.0
-                    sizing_regime = plan.get("sizing_regime", "BALANCED_HALF_KELLY") if isinstance(plan, dict) else getattr(plan, "sizing_regime", "BALANCED_HALF_KELLY")
-                    print(f"[AutoTrader Dynamic Sizing] {pair} allocated ${pos_size:,.2f} ({kelly_pct}% equity) with {chosen_leverage}x leverage via {sizing_regime}.")
-                    
                     is_short = signal.value in ["STRONG SELL", "SELL"]
                     order_side = PositionSide.SHORT if is_short else PositionSide.LONG
-
+                    entry_p = plan.get("recommended_entry", current_price) if isinstance(plan, dict) else getattr(plan, "recommended_entry", current_price)
                     atr_val = plan.get("atr_14") if isinstance(plan, dict) else None
-                    chandelier_mult = plan.get("chandelier_multiplier", 2.5) if isinstance(plan, dict) else 2.5
+                    chandelier_mult = float(plan.get("chandelier_multiplier", 2.8) if isinstance(plan, dict) else getattr(plan, "chandelier_multiplier", 2.8) or 2.8)
                     order_type_val = plan.get("order_type", "LIMIT") if isinstance(plan, dict) else "LIMIT"
                     wholesale_limit = plan.get("wholesale_limit_entry") if isinstance(plan, dict) else None
                     discount_pct = plan.get("sweep_discount_pct", 0.0) if isinstance(plan, dict) else 0.0
@@ -483,14 +485,14 @@ class AutoTradingScheduler:
                     tp2 = plan_tp2
                     sl = plan_sl
 
-                    # Sanity check: Ensure TP1/SL match direction, SL >= 1.15% noise floor, AND R:R >= 1.45 measured from ACTUAL effective entry
+                    # Sanity check: Ensure TP1/SL match direction, SL >= 1.48% noise floor, AND R:R >= 1.50 measured from ACTUAL effective entry
                     is_dir_valid = bool(tp1 and sl and eff_entry) and (
                         (is_short and tp1 < eff_entry < sl) or
                         (not is_short and sl < eff_entry < tp1)
                     )
                     sl_dist_pct = (abs(eff_entry - sl) / eff_entry) if (sl and eff_entry) else 0.0
                     measured_rr = (abs(tp1 - eff_entry) / abs(eff_entry - sl)) if (tp1 and sl and eff_entry and abs(eff_entry - sl) > 0) else 0.0
-                    if (not is_dir_valid) or sl_dist_pct < 0.0115 or measured_rr < 1.45:
+                    if (not is_dir_valid) or sl_dist_pct < 0.0148 or measured_rr < 1.50:
                         atr_fallbacks = await market_data_service.calculate_dynamic_atr_targets(
                             symbol=pair,
                             current_price=eff_entry,
@@ -500,8 +502,26 @@ class AutoTradingScheduler:
                         tp1 = atr_fallbacks["take_profit_1"]
                         tp2 = atr_fallbacks["take_profit_2"]
                         sl = atr_fallbacks["stop_loss"]
+                        sl_dist_pct = abs(eff_entry - sl) / max(1e-8, eff_entry)
 
                     plan_tp1, plan_tp2, plan_sl = tp1, tp2, sl
+
+                    # Volatility-Normalized Risk Sizing (1.5% equity risk per SL hit, margin capped at 20% equity)
+                    risk_usd = eq * 0.015
+                    target_notional = risk_usd / (max(0.015, sl_dist_pct) + 0.001)
+                    max_margin_usd = eq * 0.20
+                    target_margin = min(max_margin_usd, target_notional / chosen_leverage)
+                    safe_cash_buffer = eq * 0.15
+                    usable_cash = max(0.0, avail_cash - safe_cash_buffer)
+                    target_margin = min(target_margin, usable_cash * 0.90)
+                    pos_size = round(target_margin * chosen_leverage, 2)
+                    if pos_size < 300.0:
+                        print(f"[AutoTrader Sizing Skip] {pair} usable margin insufficient (${pos_size:.2f}).")
+                        continue
+
+                    kelly_pct = round((target_margin / max(1.0, eq)) * 100.0, 1)
+                    sizing_regime = "VOLATILITY_NORMALIZED_1.5PCT_RISK"
+                    print(f"[AutoTrader Dynamic Sizing] {pair} notional=${pos_size:,.2f} (Margin={kelly_pct}% eq, SL={sl_dist_pct*100:.2f}%, {chosen_leverage}x lev).")
 
                     exec_time_ms = round((time.time() - pair_start_time) * 1000, 1)
                     order_req = PlacePaperOrderRequest(
@@ -610,8 +630,9 @@ class AutoTradingScheduler:
 
                         eq = float(paper_engine.total_equity or paper_engine.cash_balance or 10000.0)
                         avail_cash = float(paper_engine.cash_balance or 0.0)
-                        max_slots = paper_engine.get_dynamic_max_positions() if hasattr(paper_engine, "get_dynamic_max_positions") else 8
-                        if len(paper_engine.open_positions) >= max_slots or (avail_cash / max(1.0, eq)) < 0.18:
+                        max_slots = min(5, paper_engine.get_dynamic_max_positions() if hasattr(paper_engine, "get_dynamic_max_positions") else 5)
+                        same_dir_open = sum(1 for p in paper_engine.open_positions.values() if p.side == target_side)
+                        if len(paper_engine.open_positions) >= max_slots or same_dir_open >= 3 or (avail_cash / max(1.0, eq)) < 0.18:
                             break
 
                         sib_base = sib_pair.split("/")[0]
@@ -620,10 +641,24 @@ class AutoTradingScheduler:
                         if not sib_price or sib_price <= 0:
                             continue
 
+                        sib_mtf = await market_data_service.get_multi_timeframe_confluence(sib_pair)
+                        s1d_t = getattr(getattr(sib_mtf, "screen_1d", None), "trend", "NEUTRAL")
+                        s4h_t = getattr(getattr(sib_mtf, "screen_4h", None), "trend", "NEUTRAL")
+                        if target_side == PositionSide.SHORT and (s1d_t != "BEARISH" or s4h_t != "BEARISH"):
+                            print(f"[AutoTrader Cluster Sync] Skipped {sib_pair} SHORT: MTF not dual bearish (1D={s1d_t}, 4H={s4h_t}).")
+                            continue
+                        if target_side == PositionSide.LONG and (s1d_t == "BEARISH" and s4h_t == "BEARISH"):
+                            print(f"[AutoTrader Cluster Sync] Skipped {sib_pair} LONG: Dual bearish macro downtrend.")
+                            continue
+
                         sib_screen = await market_data_service.fast_screen_candidate(sib_pair)
+                        if not sib_screen.get("passed", False) or sib_screen.get("setup_direction") != target_side.value:
+                            print(f"[AutoTrader Cluster Sync] Skipped {sib_pair} {target_side.value}: screener={sib_screen.get('setup_direction')}.")
+                            continue
+
                         sib_ind = sib_screen.get("indicators", {})
                         pb_veto = learning_memory_service.evaluate_setup_against_playbook(
-                            symbol=sib_pair, direction=target_side.value, current_price=sib_price, indicators=sib_ind
+                            symbol=sib_pair, direction=target_side.value, current_price=sib_price, mtf_data=sib_mtf, indicators=sib_ind
                         )
                         if pb_veto.is_vetoed:
                             print(f"[AutoTrader Cluster Sync] Skipped {sib_pair} {target_side.value}: Playbook veto ({pb_veto.rule_id})")
@@ -641,8 +676,11 @@ class AutoTradingScheduler:
                         )
 
                         sib_lev = 4
-                        sib_size = max(1200.0, min(round(eq * 0.15, 2), round((avail_cash - eq * 0.15) * sib_lev, 2)))
-                        if sib_size < 500.0:
+                        sib_sl_pct = abs(eff_sib_entry - sib_targets["stop_loss"]) / max(1e-8, eff_sib_entry)
+                        sib_notional_risk = (eq * 0.015) / (max(0.015, sib_sl_pct) + 0.001)
+                        sib_margin = min(eq * 0.20, sib_notional_risk / sib_lev, max(0.0, avail_cash - eq * 0.15) * 0.90)
+                        sib_size = round(sib_margin * sib_lev, 2)
+                        if sib_size < 400.0:
                             continue
 
                         sib_req = PlacePaperOrderRequest(

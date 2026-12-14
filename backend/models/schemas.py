@@ -276,6 +276,7 @@ class TimeframeScreenSchema(BaseModel):
     key_supply_zone: List[float]
     structure_signal: str
     volatility_atr: float
+    fresh_ema_cross: str = "NONE"
     summary: str
 
 class MultiTimeframeConfluenceSchema(BaseModel):

@@ -65,14 +65,14 @@ async def test_phase1_geometry_and_runner():
     
     # Tick to $105.0 -> TP1 Hit!
     tp1_closed = test_engine.evaluate_price_ticks({"SOL/USDT": 105.0})
-    assert len(tp1_closed) == 1, "TP1 must execute 50% scale-out"
-    assert tp1_closed[0].exit_reason == "TP1_SCALE_OUT_50%"
+    assert len(tp1_closed) == 1, "TP1 must execute 25% scale-out"
+    assert tp1_closed[0].exit_reason == "TP1_SCALE_OUT_25%"
 
     runner = test_engine.open_positions[pos_long.position_id]
-    # Buffered stop floor is 100.0 + (5.0 * 0.35) = 101.75
-    # Since current_price is 105.0, Chandelier exit = 105.0 - (1.5 * 2) = 102.00 >= 101.75
+    # Buffered stop floor is 100.0 + (5.0 * 0.25) = 101.25
+    # Since current_price is 105.0, Chandelier exit = 105.0 - (1.5 * 2) = 102.00 >= 101.25
     print(f"  • TP1 Hit ($105.0): Runner Stop Loss locked at ${runner.stop_loss:.2f} (Entry=$100.00)")
-    assert runner.stop_loss >= 101.75, f"Stop loss must be at or above buffered floor $101.75, got {runner.stop_loss}"
+    assert runner.stop_loss >= 101.25, f"Stop loss must be at or above buffered floor $101.25, got {runner.stop_loss}"
     assert runner.tp1_hit_price == 105.0, "tp1_hit_price must be tracked"
 
     # Simulate Normal Pullback / Retest to $103.00 (Healthy dip above $102.00)
@@ -108,13 +108,13 @@ async def test_phase1_geometry_and_runner():
 
     # Tick to $1900.0 -> TP1 Hit!
     tp1_short_closed = test_engine.evaluate_price_ticks({"ETH/USDT": 1900.0})
-    assert len(tp1_short_closed) == 1, "Short TP1 must execute 50% scale-out"
+    assert len(tp1_short_closed) == 1, "Short TP1 must execute 25% scale-out"
     
     runner_short = test_engine.open_positions[pos_short.position_id]
-    # Buffered ceiling is 2000.0 - (100.0 * 0.35) = 1965.0
-    # Chandelier stop at 1900 is 1900 + 60 = 1960.0 <= 1965.0
+    # Buffered ceiling is 2000.0 - (100.0 * 0.25) = 1975.0
+    # Chandelier stop at 1900 is 1900 + 60 = 1960.0 <= 1975.0
     print(f"  • Short TP1 Hit ($1900.0): Runner Stop Loss locked at ${runner_short.stop_loss:.2f} (Entry=$2000.00)")
-    assert runner_short.stop_loss <= 1965.0, f"Stop loss must be at or below buffered ceiling $1965.0, got {runner_short.stop_loss}"
+    assert runner_short.stop_loss <= 1975.0, f"Stop loss must be at or below buffered ceiling $1975.0, got {runner_short.stop_loss}"
     assert runner_short.stop_loss == 1960.0, f"Expected Chandelier stop $1960.0, got {runner_short.stop_loss}"
 
     # Retest bounce to $1930.0 -> Should remain active

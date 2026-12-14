@@ -86,12 +86,12 @@ async def test_phase5_fee_optimization():
 
     # Price moves to TP1 for ETH/USDT ($3100.0)
     tp1_closed = test_engine.evaluate_price_ticks({"ETH/USDT": 3105.0})
-    assert len(tp1_closed) == 1, "TP1 must execute 50% scale-out"
+    assert len(tp1_closed) == 1, "TP1 must execute 25% scale-out"
     tp1_trade = tp1_closed[0]
     
-    # 50% notional of $1000 is $500. Maker fee on $500 = 500 * 0.0002 = $0.10
-    print(f"  • TP1 Scale-Out Exit: 50% Notional=$500 | Exit Fee Paid=${tp1_trade.exit_fee:.4f}")
-    assert abs(tp1_trade.exit_fee - 0.10) < 0.01, f"Expected $0.10 maker exit fee on TP1, got {tp1_trade.exit_fee}"
+    # 25% notional of $1000 is $250. Maker fee on $250 = 250 * 0.0002 = $0.05
+    print(f"  • TP1 Scale-Out Exit: 25% Notional=$250 | Exit Fee Paid=${tp1_trade.exit_fee:.4f}")
+    assert abs(tp1_trade.exit_fee - 0.05) < 0.01, f"Expected $0.05 maker exit fee on TP1, got {tp1_trade.exit_fee}"
 
     # When price crosses TP2 ($3200.0), parabolic expansion activates:
     test_engine.evaluate_price_ticks({"ETH/USDT": 3210.0})
@@ -102,8 +102,8 @@ async def test_phase5_fee_optimization():
     # Close remaining runner via TAKE_PROFIT_2 limit exit
     tp2_trade = test_engine._close_position(pos_runner, exit_price=3210.0, reason="TAKE_PROFIT_2")
     del test_engine.open_positions[pos_limit.position_id]
-    print(f"  • TP2 Limit Exit: Remaining Notional=$500 | Exit Fee Paid=${tp2_trade.exit_fee:.4f} (Maker)")
-    assert abs(tp2_trade.exit_fee - 0.10) < 0.01, f"Expected $0.10 maker exit fee on TP2, got {tp2_trade.exit_fee}"
+    print(f"  • TP2 Limit Exit: Remaining Notional=$750 | Exit Fee Paid=${tp2_trade.exit_fee:.4f} (Maker)")
+    assert abs(tp2_trade.exit_fee - 0.15) < 0.01, f"Expected $0.15 maker exit fee on TP2, got {tp2_trade.exit_fee}"
 
     # Now test Market Order hitting Stop Loss -> Must be Taker (0.05% = $0.50 on $1000)
     sl_closed = test_engine.evaluate_price_ticks({"BTC/USDT": 97900.0})
