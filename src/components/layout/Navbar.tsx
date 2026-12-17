@@ -184,10 +184,10 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="sticky top-0 z-40 w-full max-w-full overflow-hidden sm:overflow-visible px-2 sm:px-3 md:px-4 lg:px-6 pt-2 pb-1.5">
-      <div className="w-full max-w-[1920px] mx-auto rounded-2xl md:rounded-3xl liquid-glass px-2.5 sm:px-4 py-2 sm:py-2.5 flex items-center justify-between gap-1.5 sm:gap-2.5 border border-white/20 dark:border-white/10 shadow-glass-md relative">
+      <div className="w-full max-w-[1920px] mx-auto rounded-2xl md:rounded-3xl liquid-glass px-2 sm:px-3.5 py-2 sm:py-2.5 flex items-center justify-between gap-1 sm:gap-2 border border-white/20 dark:border-white/10 shadow-glass-md relative">
         
         {/* Left: Branding & Compact Asset Switcher */}
-        <div className="flex items-center gap-1.5 sm:gap-2 lg:gap-2.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 lg:gap-2 shrink-0 min-w-0">
           {/* App Branding */}
           <motion.div
             whileHover={{ scale: 1.02 }}
@@ -204,8 +204,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="font-black text-xs sm:text-sm md:text-base tracking-tight bg-gradient-to-r from-cyan-400 via-blue-400 to-purple-400 bg-clip-text text-transparent">
                   AetherTrade
                 </span>
-                <span className="text-[8px] uppercase font-bold tracking-wider px-1 py-0.5 rounded bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 hidden xl:inline">
-                  v2.5
+                <span className="text-[8px] uppercase font-bold tracking-wider px-1 py-0.5 rounded bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 hidden 2xl:inline">
+                  v2.7
                 </span>
               </div>
             </div>
@@ -226,7 +226,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className="text-cyan-400">{selectedAsset.icon}</span>
               <span>{selectedAsset.pair}</span>
               <span
-                className={`text-[10px] px-1 py-0.2 rounded hidden xl:inline ${
+                className={`text-[10px] px-1 py-0.2 rounded hidden 2xl:inline ${
                   selectedAsset.change24h >= 0
                     ? 'text-emerald-500 bg-emerald-500/10'
                     : 'text-rose-500 bg-rose-500/10'
@@ -439,7 +439,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   ? `⚠️ ${macroStatus.minutes_to_event}m`
                   : macroStatus?.status === 'WATCH_ZONE'
                   ? `🟡 ${macroStatus.minutes_to_event}m`
-                  : 'Macro Clear'}
+                  : 'Macro'}
               </span>
               <ChevronDown className={`w-3 h-3 text-slate-400 transition-transform duration-200 ${macroDropdownOpen ? 'rotate-180' : ''}`} />
             </motion.button>
@@ -576,7 +576,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               title="Continuous AI Trade Learner & Evolving Playbook"
             >
               <Brain className="w-3.5 h-3.5 text-purple-400 shrink-0" />
-              <span className="shrink-0 hidden xl:inline">AI Learner</span>
+              <span className="shrink-0 hidden 2xl:inline">AI Learner</span>
             </motion.button>
           )}
 
@@ -590,13 +590,13 @@ export const Navbar: React.FC<NavbarProps> = ({
               title="Configure AI Models & Parameters"
             >
               <Sliders className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-              <span className="shrink-0 hidden xl:inline">Agents</span>
+              <span className="shrink-0 hidden 2xl:inline">Agents</span>
             </motion.button>
           )}
 
           {/* Authenticated Role Pill + Sign Out */}
           {authUser && (
-            <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-slate-200/70 dark:bg-dark-850/90 border border-slate-300/50 dark:border-white/10 font-mono text-[11px] shrink-0">
+            <div className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-xl bg-slate-200/70 dark:bg-dark-850/90 border border-slate-300/50 dark:border-white/10 font-mono text-[10px] sm:text-[11px] shrink-0">
               {!isAdmin && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
               <span className={`font-bold ${isAdmin ? 'text-cyan-400' : 'text-amber-400'}`}>
                 {isAdmin ? 'ADMIN' : 'VIEWER'}
@@ -604,10 +604,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               {onLogout && (
                 <button
                   onClick={onLogout}
-                  className="p-1 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer"
+                  className="p-0.5 sm:p-1 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer"
                   title={`Signed in as ${authUser.email} — Click to Sign Out`}
                 >
-                  <LogOut className="w-3.5 h-3.5" />
+                  <LogOut className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                 </button>
               )}
             </div>
