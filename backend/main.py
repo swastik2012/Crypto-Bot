@@ -122,7 +122,7 @@ async def root():
         },
     }
 
-@app.get("/api/forex/rates", dependencies=[Depends(require_authenticated_user)])
+@app.get("/api/forex/rates")
 async def get_forex_rates():
     from backend.services.symbol_resolver import symbol_resolver
     rates = symbol_resolver.refresh_live_forex_rates()
