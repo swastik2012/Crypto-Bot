@@ -307,6 +307,41 @@ export const api = {
     return null;
   },
 
+  async placePaperOrder(order: {
+    symbol: string;
+    side: 'LONG' | 'SHORT';
+    size_usd: number;
+    leverage: number;
+    entry_price?: number;
+    take_profit_1?: number;
+    take_profit_2?: number;
+    stop_loss?: number;
+    agent_rationale?: string;
+  }): Promise<any | null> {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/paper-trading/order`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          symbol: order.symbol,
+          side: order.side,
+          size_usd: order.size_usd,
+          leverage: order.leverage,
+          entry_price: order.entry_price,
+          take_profit_1: order.take_profit_1,
+          take_profit_2: order.take_profit_2,
+          stop_loss: order.stop_loss,
+          order_type: 'MARKET',
+          agent_rationale: order.agent_rationale || 'Manual Trade via Web Dashboard',
+        }),
+      });
+      if (res.ok) return await res.json();
+    } catch (e) {
+      console.warn('[API] Place paper order error:', e);
+    }
+    return null;
+  },
+
   async closePaperPosition(positionId: string, exitPrice?: number): Promise<PaperAccountStateResponse | null> {
     try {
       const res = await fetch(`${API_BASE_URL}/api/paper-trading/close`, {

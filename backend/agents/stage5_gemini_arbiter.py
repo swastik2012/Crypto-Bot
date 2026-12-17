@@ -505,10 +505,12 @@ async def run_stage5_gemini_arbiter(
         parsed_arbiter = True
         cloud_ai_replaced = True
 
-    # If Gemini API Key is present and quota is available, invoke Gemini LLM for dynamic synthesis
-    target_engine = GeminiQuotaGuard.get_available_model(settings.GEMINI_MODEL or "gemini-flash-lite-latest")
+    from backend.services.gemini_guard import GeminiQuotaGuard, extract_llm_json, call_nvidia_nim_json
+
+    # If Gemini API Key is present and quota is available, invoke Gemini LLM for dynamic synthesis (capped at 3 fast attempts)
+    target_engine = GeminiQuotaGuard.get_available_model(settings.GEMINI_MODEL or "gemini-3.1-flash-lite-preview")
     if not parsed_arbiter and gemini_key and not gemini_key.startswith("AIzaSy***") and target_engine:
-        cascade_models = [target_engine] + [m for m in GeminiQuotaGuard.DEFAULT_CASCADE_ORDER if m != target_engine]
+        cascade_models = ([target_engine] + [m for m in GeminiQuotaGuard.DEFAULT_CASCADE_ORDER if m != target_engine])[:3]
         for candidate_model in cascade_models:
             if not GeminiQuotaGuard.is_available(candidate_model):
                 continue
@@ -516,16 +518,8 @@ async def run_stage5_gemini_arbiter(
                 from langchain_google_genai import ChatGoogleGenerativeAI
                 from langchain_core.messages import HumanMessage
                 llm = ChatGoogleGenerativeAI(model=candidate_model, google_api_key=gemini_key, temperature=0.1, max_retries=0)
-                resp = await asyncio.wait_for(llm.ainvoke([HumanMessage(content=f"{system_prompt}\n\n{user_prompt}")]), timeout=5.0)
-                raw_text = resp.content
-                if "```json" in raw_text:
-                    json_str = raw_text.split("```json")[1].split("```")[0].strip()
-                    parsed = json.loads(json_str)
-                elif "{" in raw_text:
-                    json_str = raw_text[raw_text.find("{"):raw_text.rfind("}")+1]
-                    parsed = json.loads(json_str)
-                else:
-                    parsed = {}
+                resp = await asyncio.wait_for(llm.ainvoke([HumanMessage(content=f"{system_prompt}\n\n{user_prompt}")]), timeout=7.5)
+                parsed = extract_llm_json(resp)
 
                 if "consensus_signal" in parsed and not veto_active:
                     sig_str = parsed.get("consensus_signal", signal.value).upper()

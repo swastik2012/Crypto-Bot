@@ -406,9 +406,10 @@ async def run_stage3_nvidia_nim(
             print("[Stage 3 NVIDIA Quant Notice]: NVIDIA NIM candidates returned incomplete output, cascading...")
 
     # If NVIDIA NIM didn't return 200, invoke Google Gemini if quota available
-    target_gemini = GeminiQuotaGuard.get_available_model(settings.GEMINI_MODEL or "gemini-flash-lite-latest")
+    target_gemini = GeminiQuotaGuard.get_available_model(settings.GEMINI_MODEL or "gemini-3.1-flash-lite-preview")
     if not parsed_successfully and settings.GEMINI_API_KEY and target_gemini:
-        cascade_models = [target_gemini] + [m for m in GeminiQuotaGuard.DEFAULT_CASCADE_ORDER if m != target_gemini]
+        from backend.services.gemini_guard import extract_llm_json
+        cascade_models = ([target_gemini] + [m for m in GeminiQuotaGuard.DEFAULT_CASCADE_ORDER if m != target_gemini])[:3]
         for candidate_model in cascade_models:
             if not GeminiQuotaGuard.is_available(candidate_model):
                 continue
@@ -416,16 +417,8 @@ async def run_stage3_nvidia_nim(
                 from langchain_google_genai import ChatGoogleGenerativeAI
                 from langchain_core.messages import HumanMessage
                 llm = ChatGoogleGenerativeAI(model=candidate_model, google_api_key=settings.GEMINI_API_KEY, temperature=0.2, max_retries=0)
-                resp = await asyncio.wait_for(llm.ainvoke([HumanMessage(content=f"{system_prompt}\n\n{user_prompt}")]), timeout=7.0)
-                raw_text = resp.content
-                if "```json" in raw_text:
-                    json_str = raw_text.split("```json")[1].split("```")[0].strip()
-                    parsed = json.loads(json_str)
-                elif "{" in raw_text:
-                    json_str = raw_text[raw_text.find("{"):raw_text.rfind("}")+1]
-                    parsed = json.loads(json_str)
-                else:
-                    parsed = {}
+                resp = await asyncio.wait_for(llm.ainvoke([HumanMessage(content=f"{system_prompt}\n\n{user_prompt}")]), timeout=7.5)
+                parsed = extract_llm_json(resp)
                 if parsed and "stress_test_score" in parsed:
                     stress_score = float(parsed.get("stress_test_score", stress_score))
                     calculated_rr = float(parsed.get("risk_reward_ratio", calculated_rr))

@@ -178,45 +178,106 @@ async def run_stage1_gemini_vision(
         timeframe=timeframe,
     )
 
-    from backend.services.gemini_guard import GeminiQuotaGuard
+    from backend.services.gemini_guard import GeminiQuotaGuard, extract_llm_json, call_nvidia_nim_json
 
-    # If API key is present and Gemini quota is active, invoke Google Gemini (with cascading model fallback)
-    target_engine = GeminiQuotaGuard.get_available_model(settings.GEMINI_MODEL or "gemini-flash-lite-latest")
+    sl_val = float(atr_targets.get('stop_loss', round(effective_price * 0.98, 2)))
+    tp1_val = float(atr_targets.get('take_profit_1', round(effective_price * 1.03, 2)))
+    tp2_val = float(atr_targets.get('take_profit_2', round(effective_price * 1.06, 2)))
+    sl_dist = float(atr_targets.get('sl_distance', round(abs(effective_price - sl_val), 2)))
+    prompt_text = (
+        f"Analyze {symbol} on primary timeframe {timeframe}.\n"
+        f"- Current Live Price: ${effective_price:,.2f}\n"
+        f"- 24h Price Change: {change_24h:+.2f}%\n"
+        f"- 24h High: ${high_24h:,.2f} | 24h Low: ${low_24h:,.2f}\n\n"
+        f"{monthly_candles}\n\n"
+        f"DYNAMIC ATR VOLATILITY GEOMETRY (Binance 14-Period):\n"
+        f"• Volatility Regime: {atr_targets.get('volatility_regime', 'Normal')} (ATR: ${float(atr_targets.get('atr_14', 0)):,.2f} / {atr_targets.get('atr_pct', 1.0)}% of price)\n"
+        f"• Recommended Dynamic SL: ${sl_val:,.2f} ({sl_dist:,.2f} buffer)\n"
+        f"• Recommended Dynamic TP1: ${tp1_val:,.2f} (1:{atr_targets.get('risk_reward_tp1', 1.5)} R:R)\n"
+        f"• Recommended Dynamic TP2: ${tp2_val:,.2f} (1:{atr_targets.get('risk_reward_tp2', 3.0)} R:R)\n\n"
+        f"TRIPLE-SCREEN MULTI-TIMEFRAME CONFLUENCE (Binance Live):\n"
+        f"• Screen 1 (1D Macro Tide): {mtf_raw.screen_1d.trend} (RSI: {mtf_raw.screen_1d.rsi_14}, {mtf_raw.screen_1d.structure_signal})\n"
+        f"• Screen 2 (4H Structural Wave): {mtf_raw.screen_4h.trend} (Demand: ${mtf_raw.screen_4h.key_demand_zone[0]:,.2f}, Supply: ${mtf_raw.screen_4h.key_supply_zone[1]:,.2f})\n"
+        f"• Screen 3 (15M Precision Trigger): {mtf_raw.screen_15m.trend} (RSI: {mtf_raw.screen_15m.rsi_14}, {mtf_raw.screen_15m.structure_signal})\n"
+        f"• MTF Alignment Score: {mtf_raw.alignment_score} ({mtf_raw.confluence_direction})\n"
+        f"• MTF Institutional Directive: {mtf_raw.recommended_action}\n\n"
+        f"{learning_memory_service.format_learnings_for_prompt(symbol)}\n\n"
+        f"Portfolio & Past Trade Context:\n{portfolio_ctx}\n"
+    )
+
+    def _build_stage1_result(data: dict, model_used: str, provider_label: str) -> Tuple[Stage1GeminiVisionResult, DebateMessageSchema]:
+        latency = int((time.time() - start_time) * 1000)
+        patterns = [TechnicalPattern(**p) for p in data.get("patterns", [])]
+        levels = [SupportResistanceLevel(**lvl) for lvl in data.get("key_levels", [])]
+        thesis = data.get("initial_thesis", {})
+        dir_val = thesis.get("direction", "NEUTRAL")
+        result = Stage1GeminiVisionResult(
+            agent_name="Agent 1: Gemini 3.1 Flash Vision Analyzer",
+            model=model_used,
+            latency_ms=latency,
+            patterns=patterns,
+            key_levels=levels,
+            rsi_status=data.get("rsi_status", {"value": 54.0, "condition": "neutral", "signal": "HOLD"}),
+            volume_analysis=data.get("volume_analysis", f"Live 24h volume on {symbol} reflecting {change_24h:+.2f}% momentum."),
+            initial_thesis=thesis,
+            multi_timeframe_confluence=mtf_schema,
+        )
+        debate_msg = DebateMessageSchema(
+            id="msg_st1_01",
+            stage_number=1,
+            agent_id="agent_gemini_vision",
+            agent_name=f"{provider_label} Technical Vision",
+            agent_badge="Visual Technical Analyzer",
+            avatar_color="from-blue-500 to-cyan-400",
+            model=model_used,
+            timestamp="Stage 1 • Visual Ingestion",
+            content=f"{provider_label} verified {mtf_raw.alignment_score} for {symbol} [{timeframe}]. 1D Macro Tide is {mtf_raw.screen_1d.trend}, 4H Structure at ${mtf_raw.screen_4h.key_demand_zone[0]:,.2f}, 15M Trigger: {mtf_raw.screen_15m.structure_signal}. Proposing {dir_val} setup.",
+            highlightPills=[f"Vision ({dir_val})", f"{mtf_raw.alignment_score}", f"1D: {mtf_raw.screen_1d.trend}", f"15M: {mtf_raw.screen_15m.trend}"],
+        )
+        from backend.services.telemetry import telemetry_service
+        telemetry_service.record_call(
+            provider=provider_label,
+            model=model_used,
+            stage="Stage 1: Gemini Vision",
+            status="SUCCESS",
+            status_code=200,
+            latency_ms=latency,
+            endpoint="https://generativelanguage.googleapis.com/v1beta/models" if "gemini" in model_used else settings.NVIDIA_ENDPOINT,
+            prompt_text=f"{STAGE1_SYSTEM_PROMPT}\n\n=== INPUT PAYLOAD ===\n{prompt_text}",
+            response_text=json.dumps(result.dict(), indent=2),
+            request_summary={
+                "symbol": symbol,
+                "timeframe": timeframe,
+                "current_price": current_price,
+                "has_chart_image": bool(chart_image_base64),
+                "mtf_alignment": mtf_raw.alignment_score,
+            },
+            response_summary={
+                "direction": dir_val,
+                "patterns_detected": [pat.name for pat in patterns],
+                "take_profit_1": thesis.get("take_profit_1"),
+                "stop_loss": thesis.get("stop_loss"),
+                "mtf_confluence": mtf_raw.alignment_score,
+            },
+        )
+        return result, debate_msg
+
+    # If API key is present and Gemini quota is active, invoke Google Gemini (capped at 3 fast attempts)
+    target_engine = GeminiQuotaGuard.get_available_model(settings.GEMINI_MODEL or "gemini-3.1-flash-lite-preview")
     if effective_key and target_engine:
-        candidate_models = [target_engine] + [m for m in GeminiQuotaGuard.DEFAULT_CASCADE_ORDER if m != target_engine]
+        candidate_models = ([target_engine] + [m for m in GeminiQuotaGuard.DEFAULT_CASCADE_ORDER if m != target_engine])[:3]
         for candidate_model in candidate_models:
             if not GeminiQuotaGuard.is_available(candidate_model):
                 continue
             try:
                 from langchain_google_genai import ChatGoogleGenerativeAI
                 from langchain_core.messages import HumanMessage
-                
+
                 llm = ChatGoogleGenerativeAI(
                     model=candidate_model,
                     google_api_key=effective_key,
                     temperature=0.3,
                     max_retries=0,
-                )
-                
-                prompt_text = (
-                    f"Analyze {symbol} on primary timeframe {timeframe}.\n"
-                    f"- Current Live Price: ${effective_price:,.2f}\n"
-                    f"- 24h Price Change: {change_24h:+.2f}%\n"
-                    f"- 24h High: ${high_24h:,.2f} | 24h Low: ${low_24h:,.2f}\n\n"
-                    f"{monthly_candles}\n\n"
-                    f"DYNAMIC ATR VOLATILITY GEOMETRY (Binance 14-Period):\n"
-                    f"• Volatility Regime: {atr_targets['volatility_regime']} (ATR: ${atr_targets['atr_14']:,.2f} / {atr_targets['atr_pct']}% of price)\n"
-                    f"• Recommended Dynamic SL: ${atr_targets['stop_loss']:,.2f} ({atr_targets['sl_distance']:,.2f} buffer)\n"
-                    f"• Recommended Dynamic TP1: ${atr_targets['take_profit_1']:,.2f} (1:{atr_targets['risk_reward_tp1']} R:R)\n"
-                    f"• Recommended Dynamic TP2: ${atr_targets['take_profit_2']:,.2f} (1:{atr_targets['risk_reward_tp2']} R:R)\n\n"
-                    f"TRIPLE-SCREEN MULTI-TIMEFRAME CONFLUENCE (Binance Live):\n"
-                    f"• Screen 1 (1D Macro Tide): {mtf_raw.screen_1d.trend} (RSI: {mtf_raw.screen_1d.rsi_14}, {mtf_raw.screen_1d.structure_signal})\n"
-                    f"• Screen 2 (4H Structural Wave): {mtf_raw.screen_4h.trend} (Demand: ${mtf_raw.screen_4h.key_demand_zone[0]:,.2f}, Supply: ${mtf_raw.screen_4h.key_supply_zone[1]:,.2f})\n"
-                    f"• Screen 3 (15M Precision Trigger): {mtf_raw.screen_15m.trend} (RSI: {mtf_raw.screen_15m.rsi_14}, {mtf_raw.screen_15m.structure_signal})\n"
-                    f"• MTF Alignment Score: {mtf_raw.alignment_score} ({mtf_raw.confluence_direction})\n"
-                    f"• MTF Institutional Directive: {mtf_raw.recommended_action}\n\n"
-                    f"{learning_memory_service.format_learnings_for_prompt(symbol)}\n\n"
-                    f"Portfolio & Past Trade Context:\n{portfolio_ctx}\n"
                 )
 
                 if chart_image_base64:
@@ -229,76 +290,11 @@ async def run_stage1_gemini_vision(
                 else:
                     msg = HumanMessage(content=f"{STAGE1_SYSTEM_PROMPT}\n\n{prompt_text}")
 
-                response = await asyncio.wait_for(llm.ainvoke([msg]), timeout=7.0)
-                raw_text = response.content
-                if "```json" in raw_text:
-                    json_str = raw_text.split("```json")[1].split("```")[0].strip()
-                    data = json.loads(json_str)
-                elif "{" in raw_text:
-                    json_str = raw_text[raw_text.find("{"):raw_text.rfind("}")+1]
-                    data = json.loads(json_str)
-                else:
-                    data = None
-                    
-                if data and "patterns" in data:
-                    latency = int((time.time() - start_time) * 1000)
-                    patterns = [TechnicalPattern(**p) for p in data.get("patterns", [])]
-                    levels = [SupportResistanceLevel(**lvl) for lvl in data.get("key_levels", [])]
-                    thesis = data.get("initial_thesis", {})
-                    dir_val = thesis.get("direction", "NEUTRAL")
-                    
-                    result = Stage1GeminiVisionResult(
-                        agent_name="Agent 1: Gemini 3.7 Flash Vision Analyzer",
-                        model=candidate_model,
-                        latency_ms=latency,
-                        patterns=patterns,
-                        key_levels=levels,
-                        rsi_status=data.get("rsi_status", {"value": 54.0, "condition": "neutral", "signal": "HOLD"}),
-                        volume_analysis=data.get("volume_analysis", f"Live 24h volume on {symbol} reflecting {change_24h:+.2f}% momentum."),
-                        initial_thesis=thesis,
-                        multi_timeframe_confluence=mtf_schema,
-                    )
-                    debate_msg = DebateMessageSchema(
-                        id="msg_st1_01",
-                        stage_number=1,
-                        agent_id="agent_gemini_vision",
-                        agent_name="Gemini 3.7 Flash Vision",
-                        agent_badge="Visual Technical Analyzer",
-                        avatar_color="from-blue-500 to-cyan-400",
-                        model=candidate_model,
-                        timestamp="Stage 1 • Visual Ingestion",
-                        content=f"Gemini verified {mtf_raw.alignment_score} for {symbol} [{timeframe}]. 1D Macro Tide is {mtf_raw.screen_1d.trend}, 4H Structure at ${mtf_raw.screen_4h.key_demand_zone[0]:,.2f}, 15M Trigger: {mtf_raw.screen_15m.structure_signal}. Proposing {dir_val} setup.",
-                        highlightPills=[f"Gemini ({dir_val})", f"{mtf_raw.alignment_score}", f"1D: {mtf_raw.screen_1d.trend}", f"15M: {mtf_raw.screen_15m.trend}"],
-                    )
+                response = await asyncio.wait_for(llm.ainvoke([msg]), timeout=9.0)
+                data = extract_llm_json(response)
 
-                    # Record Telemetry Call with complete Prompt & Return payload
-                    from backend.services.telemetry import telemetry_service
-                    telemetry_service.record_call(
-                        provider="Google Gemini (Vision)",
-                        model=candidate_model,
-                        stage="Stage 1: Gemini Vision",
-                        status="SUCCESS",
-                        status_code=200,
-                        latency_ms=latency,
-                        endpoint="https://generativelanguage.googleapis.com/v1beta/models",
-                        prompt_text=f"{STAGE1_SYSTEM_PROMPT}\n\n=== INPUT PAYLOAD ===\n{prompt_text}",
-                        response_text=json.dumps(result.dict(), indent=2),
-                        request_summary={
-                            "symbol": symbol,
-                            "timeframe": timeframe,
-                            "current_price": current_price,
-                            "has_chart_image": bool(chart_image_base64),
-                            "mtf_alignment": mtf_raw.alignment_score,
-                        },
-                        response_summary={
-                            "direction": dir_val,
-                            "patterns_detected": [pat.name for pat in patterns],
-                            "take_profit_1": thesis.get("take_profit_1"),
-                            "stop_loss": thesis.get("stop_loss"),
-                            "mtf_confluence": mtf_raw.alignment_score,
-                        },
-                    )
-                    return result, debate_msg
+                if data and "patterns" in data:
+                    return _build_stage1_result(data, candidate_model, "Google Gemini (Vision)")
             except Exception as e:
                 if "RESOURCE_EXHAUSTED" in str(e) or "429" in str(e):
                     GeminiQuotaGuard.mark_exhausted(str(e), model=candidate_model)
@@ -311,6 +307,23 @@ async def run_stage1_gemini_vision(
                     err_msg = str(e) or f"{type(e).__name__} (request timed out)"
                     print(f"[Stage 1 Gemini Warning] LLM call fallback ({candidate_model}): {err_msg}")
                     continue
+
+    # Fast NVIDIA NIM Stage 1 fallback if Gemini candidates failed or exhausted
+    if settings.NVIDIA_API_KEY and not settings.NVIDIA_API_KEY.startswith("your-"):
+        res_nv = await call_nvidia_nim_json(
+            api_key=settings.NVIDIA_API_KEY,
+            endpoint=settings.NVIDIA_ENDPOINT,
+            system_prompt=STAGE1_SYSTEM_PROMPT,
+            user_prompt=prompt_text,
+            preferred_model=settings.NVIDIA_MODEL,
+            role="fast",
+            max_tokens=550,
+            timeout_s=7.5,
+            required_keys=["patterns", "initial_thesis"],
+        )
+        if res_nv["ok"] and res_nv["parsed"] and "patterns" in res_nv["parsed"]:
+            print(f"[Stage 1 NVIDIA Reroute Success]: Analyzed via {res_nv['model']} in {res_nv['latency_ms']}ms")
+            return _build_stage1_result(res_nv["parsed"], res_nv["model"], "NVIDIA NIM Technical Analyzer")
 
     # Dynamic High-Fidelity Technical Calculation based on live market metrics & Fibonacci pivots
     base_sym = symbol.split("/")[0].upper()

@@ -189,6 +189,7 @@ async def test_stage1_fallback_no_counter_trend_short():
     acct = {"cash_balance": 10000.0, "total_equity": 10000.0, "open_positions": []}
     atr_fb = {"take_profit_1": 51200.0, "take_profit_2": 54400.0, "stop_loss": 49200.0, "atr_14": 500.0, "atr_pct": 1.0, "volatility_regime": "Normal", "risk_reward_tp1": 1.5}
     with patch("backend.agents.stage1_gemini_vision.settings.GEMINI_API_KEY", ""), \
+         patch("backend.agents.stage1_gemini_vision.settings.NVIDIA_API_KEY", ""), \
          patch("backend.agents.stage1_gemini_vision.market_data_service.get_multi_timeframe_confluence", new=AsyncMock(return_value=mtf)), \
          patch("backend.agents.stage1_gemini_vision.market_data_service.get_monthly_candles_summary", new=AsyncMock(return_value="summary")), \
          patch("backend.agents.stage1_gemini_vision.market_data_service.calculate_dynamic_atr_targets", new=AsyncMock(return_value=atr_fb)):

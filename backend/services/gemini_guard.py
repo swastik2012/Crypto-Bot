@@ -35,12 +35,8 @@ class GeminiQuotaGuard:
         "gemini-3.1-flash-lite-preview",
         "gemini-3.1-flash-lite",
         "gemini-3-flash-preview",
-        "gemini-4-hydrogen",
-        "gemini-flash-lite-latest",
         "gemini-3.5-flash-lite",
-        "gemini-3.5-flash",
         "gemini-2.5-flash",
-        "gemini-3.7-flash",
     ]
     
     _model_cooldowns: Dict[str, float] = {}
@@ -217,29 +213,59 @@ class OpenAIQuotaGuard:
         cls._last_error_msg = ""
 
 
+def _coerce_llm_text(value: Any) -> str:
+    """
+    Normalizes LangChain / Gemini / OpenAI message content (str, list of content blocks,
+    or dict) into plain text while ignoring 'thinking' blocks.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        parts: List[str] = []
+        for item in value:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                if item.get("type") == "thinking":
+                    continue
+                txt = item.get("text") or item.get("content") or ""
+                if isinstance(txt, str) and txt:
+                    parts.append(txt)
+            elif hasattr(item, "text"):
+                parts.append(str(getattr(item, "text", "")))
+            else:
+                parts.append(str(item))
+        return "\n".join(p for p in parts if p)
+    if isinstance(value, dict):
+        return str(value.get("text") or value.get("content") or value)
+    return str(value)
+
+
 def extract_llm_json(message: Any) -> Dict[str, Any]:
     """
     Robust JSON extraction helper that parses JSON from:
     1. Direct dictionary / parsed object
-    2. message.content (standard text or ```json markdown blocks)
+    2. message.content (standard text, Gemini list content blocks, or ```json blocks)
     3. message.reasoning_content (thinking / reasoning tokens from Nemotron/DeepSeek models)
     4. Outermost { ... } substring search
     """
     if isinstance(message, dict):
         # Could be an LLM choice message dict with 'content' and 'reasoning_content'
         if "content" in message or "reasoning_content" in message:
-            content = message.get("content") or ""
-            reasoning = message.get("reasoning_content") or ""
+            content = _coerce_llm_text(message.get("content"))
+            reasoning = _coerce_llm_text(message.get("reasoning_content"))
         else:
             return message
     elif isinstance(message, str):
         content = message
         reasoning = ""
     elif hasattr(message, "content"):
-        content = getattr(message, "content", "") or ""
-        reasoning = getattr(message, "reasoning_content", "") or ""
+        content = _coerce_llm_text(getattr(message, "content", ""))
+        reasoning = _coerce_llm_text(getattr(message, "reasoning_content", ""))
     else:
-        content = str(message)
+        content = _coerce_llm_text(message)
         reasoning = ""
 
     import json

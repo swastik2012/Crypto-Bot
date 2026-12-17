@@ -685,7 +685,7 @@ export const App: React.FC = () => {
   }, [cashBalance, openPositions]);
 
   // Execute Virtual Paper Trade Handler
-  const handleExecuteTradeOrder = useCallback((order: {
+  const handleExecuteTradeOrder = useCallback(async (order: {
     symbol: string;
     side: 'LONG' | 'SHORT';
     sizeUsd: number;
@@ -695,9 +695,31 @@ export const App: React.FC = () => {
     takeProfit2: number;
     stopLoss: number;
   }) => {
+    const backendPos = await api.placePaperOrder({
+      symbol: order.symbol,
+      side: order.side,
+      size_usd: order.sizeUsd,
+      leverage: order.leverage,
+      entry_price: order.entryPrice,
+      take_profit_1: order.takeProfit1,
+      take_profit_2: order.takeProfit2,
+      stop_loss: order.stopLoss,
+      agent_rationale: 'Manual execution via AetherTrade Console',
+    });
+    if (backendPos) {
+      const synced = await api.getPaperAccountState();
+      if (synced) {
+        setCashBalance(synced.cash_balance);
+        setOpenPositions(synced.open_positions);
+        return;
+      }
+    }
+
     const margin = Math.round((order.sizeUsd / order.leverage) * 100) / 100;
     const quantity = Math.round((order.sizeUsd / order.entryPrice) * 1000000) / 1000000;
-    const liqPrice = Math.round((order.entryPrice * (1 - 0.85 / order.leverage)) * 100) / 100;
+    const liqPrice = order.side === 'SHORT'
+      ? Math.round((order.entryPrice * (1 + 0.85 / order.leverage)) * 100) / 100
+      : Math.round((order.entryPrice * (1 - 0.85 / order.leverage)) * 100) / 100;
 
     setCashBalance((prev) => Math.max(0, prev - margin));
 
