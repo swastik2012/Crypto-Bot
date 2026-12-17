@@ -52,10 +52,11 @@ async def test_phase4_symmetric_short_engine():
     print(f"  • Price Tick $2,650.00: Floating PnL = +${pos.unrealized_pnl:,.2f} (+{pos.unrealized_pnl_pct}%)")
     assert pos.unrealized_pnl > 0, "Short floating PnL must be positive as price drops"
 
-    # Step B: Drop to $2,600 -> TP1 Hit! (25% scale-out, buffered profit ceiling locked)
+    # Step B: Drop to $2,600 -> TP1 Hit! (Adaptive partial scale-out, buffered profit ceiling locked)
+    expected_scale = test_engine.calculate_adaptive_tp1_partial_scale(pos)["partial_ratio"]
     tp1_closed = test_engine.evaluate_price_ticks({"ETH/USDT": 2600.0})
-    assert len(tp1_closed) == 1, "TP1 must execute 25% scale out"
-    assert tp1_closed[0].exit_reason == "TP1_SCALE_OUT_25%"
+    assert len(tp1_closed) == 1, "TP1 must execute adaptive scale out"
+    assert tp1_closed[0].exit_reason == f"TP1_SCALE_OUT_{int(round(expected_scale * 100))}%"
     assert tp1_closed[0].realized_pnl > 0, "TP1 realized PnL must be positive"
     print(f"  • Price Tick $2,600.00: TP1 Hit! Realized PnL = +${tp1_closed[0].realized_pnl:,.2f} (+{tp1_closed[0].realized_pnl_pct}%)")
 

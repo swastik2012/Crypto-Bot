@@ -64,9 +64,10 @@ async def test_phase1_geometry_and_runner():
     pos_long = test_engine.execute_order(order_long, current_market_price=100.0)
     
     # Tick to $105.0 -> TP1 Hit!
+    expected_scale = test_engine.calculate_adaptive_tp1_partial_scale(pos_long)["partial_ratio"]
     tp1_closed = test_engine.evaluate_price_ticks({"SOL/USDT": 105.0})
-    assert len(tp1_closed) == 1, "TP1 must execute 25% scale-out"
-    assert tp1_closed[0].exit_reason == "TP1_SCALE_OUT_25%"
+    assert len(tp1_closed) == 1, "TP1 must execute adaptive scale-out"
+    assert tp1_closed[0].exit_reason == f"TP1_SCALE_OUT_{int(round(expected_scale * 100))}%"
 
     runner = test_engine.open_positions[pos_long.position_id]
     # Buffered stop floor is 100.0 + (5.0 * 0.25) = 101.25
@@ -108,7 +109,8 @@ async def test_phase1_geometry_and_runner():
 
     # Tick to $1900.0 -> TP1 Hit!
     tp1_short_closed = test_engine.evaluate_price_ticks({"ETH/USDT": 1900.0})
-    assert len(tp1_short_closed) == 1, "Short TP1 must execute 25% scale-out"
+    assert len(tp1_short_closed) == 1, "Short TP1 must execute adaptive scale-out"
+    assert tp1_short_closed[0].exit_reason.startswith("TP1_SCALE_OUT_")
     
     runner_short = test_engine.open_positions[pos_short.position_id]
     # Buffered ceiling is 2000.0 - (100.0 * 0.25) = 1975.0

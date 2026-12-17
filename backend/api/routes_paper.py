@@ -1,5 +1,6 @@
 from typing import Optional
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 from backend.models.schemas import (
     InitializePaperAccountRequest,
     PlacePaperOrderRequest,
@@ -10,6 +11,11 @@ from backend.services.paper_engine import paper_engine
 from backend.services.symbol_resolver import symbol_resolver
 
 router = APIRouter(prefix="/api/paper-trading", tags=["Paper Trading Engine"])
+
+
+class ClosePaperPositionRequest(BaseModel):
+    position_id: str
+    exit_price: Optional[float] = None
 
 @router.post("/initialize", response_model=PaperAccountState)
 async def initialize_account(req: InitializePaperAccountRequest):
@@ -42,6 +48,30 @@ async def place_order(order: PlacePaperOrderRequest):
     
     position = paper_engine.execute_order(order, market_price)
     return position
+
+@router.post("/close", response_model=PaperAccountState)
+async def close_position(req: ClosePaperPositionRequest):
+    """
+    Manually closes an open paper position at live market price and persists updated account state.
+    """
+    pos = paper_engine.open_positions.get(req.position_id)
+    if not pos:
+        raise HTTPException(status_code=404, detail=f"Open position {req.position_id} not found")
+
+    try:
+        symbol_resolver.refresh_live_binance_prices()
+    except Exception:
+        pass
+    res = symbol_resolver.resolve(pos.symbol, preferred_quote="USDT", limit=1)
+    market_price = (
+        res.best_match.current_price
+        if res and res.best_match and res.best_match.current_price
+        else (req.exit_price or pos.current_price or pos.entry_price)
+    )
+    record = paper_engine.close_position_manually(req.position_id, float(market_price))
+    if not record:
+        raise HTTPException(status_code=404, detail=f"Failed to close position {req.position_id}")
+    return paper_engine.get_state()
 
 @router.post("/reset", response_model=PaperAccountState)
 async def reset_account():

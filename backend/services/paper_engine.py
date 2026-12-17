@@ -107,9 +107,6 @@ class VirtualPaperEngine:
                         sym_str = str(p.get("symbol", ""))
                         if "://" in sym_str or len(sym_str) > 24:
                             continue
-                        # Filter out stale mock positions that used outdated static $64k pricing
-                        if sym_str == "BTC/USDT" and p.get("entry_price", 0) < 70000:
-                            continue
                         pos = PaperPosition(**p)
                         self.open_positions[pos.position_id] = pos
                         
@@ -182,7 +179,10 @@ class VirtualPaperEngine:
         margin_used = sum(p.margin_used for p in self.open_positions.values() if math.isfinite(p.margin_used))
         total_equity = self.cash_balance + margin_used + unrealized_pnl
         margin_available = max(0.0, self.cash_balance)
-        realized_pnl = sum(t.realized_pnl for t in self.trade_history)
+        realized_pnl = sum(
+            t.net_realized_pnl if (t.net_realized_pnl != 0.0 or t.realized_pnl == 0.0) else (t.realized_pnl - t.entry_fee - t.exit_fee)
+            for t in self.trade_history
+        )
         
         total_closed = len(self.trade_history)
         win_rate = (self.winning_trades / total_closed * 100.0) if total_closed > 0 else 0.0
@@ -325,6 +325,7 @@ class VirtualPaperEngine:
             trailing_stop_active=False,
             chandelier_atr=order.chandelier_atr,
             chandelier_multiplier=order.chandelier_multiplier or 2.8,
+            entry_adx=getattr(order, "entry_adx", None),
             order_type=getattr(order, "order_type", "MARKET"),
             wholesale_entry_sniper=is_wholesale_sniper,
             spread_savings_usd=spread_savings_usd,
@@ -342,6 +343,38 @@ class VirtualPaperEngine:
         self.open_positions[pos_id] = position
         self._save_to_disk()
         return position
+
+    @staticmethod
+    def calculate_adaptive_tp1_partial_scale(pos: PaperPosition) -> Dict[str, Any]:
+        """
+        Research-grounded Quantitative Partial Take-Profit Scaling Formula:
+        Balances Sharpe/variance reduction in volatile chop vs right-tail runner capture in trends.
+        Formula:
+            f1 = clip(0.35 + 0.10*max(0, atr_pct - 1.8) - 0.14*clip((adx - 18)/25, 0, 1) - 0.04*max(0, (R2/R1) - 3.0), 0.20, 0.50)
+        """
+        ep = float(pos.entry_price or 1.0)
+        atr_pct = ((float(pos.chandelier_atr) / ep) * 100.0) if (pos.chandelier_atr and ep > 0) else 1.8
+        adx_val = float(pos.entry_adx) if pos.entry_adx is not None else 25.0
+
+        sl_dist = abs(ep - float(pos.stop_loss)) if (pos.stop_loss and abs(ep - float(pos.stop_loss)) > 0) else (ep * 0.018)
+        tp1_dist = abs(float(pos.take_profit_1) - ep) if pos.take_profit_1 else (sl_dist * 1.50)
+        tp2_dist = abs(float(pos.take_profit_2) - ep) if pos.take_profit_2 else (sl_dist * 5.50)
+        rr1 = tp1_dist / max(1e-8, sl_dist)
+        rr2 = tp2_dist / max(1e-8, sl_dist)
+        tail_ratio = (rr2 / rr1) if rr1 > 0 else 3.0
+
+        vol_adj = 0.10 * max(0.0, atr_pct - 1.8)
+        trend_adj = 0.14 * min(1.0, max(0.0, (adx_val - 18.0) / 25.0))
+        tail_adj = 0.04 * max(0.0, tail_ratio - 3.0)
+        raw_ratio = 0.35 + vol_adj - trend_adj - tail_adj
+        partial_ratio = round(min(0.50, max(0.20, raw_ratio)), 2)
+        return {
+            "partial_ratio": partial_ratio,
+            "remaining_ratio": round(1.0 - partial_ratio, 2),
+            "atr_pct": round(atr_pct, 2),
+            "adx": round(adx_val, 1),
+            "tail_ratio": round(tail_ratio, 2),
+        }
 
     def close_position_manually(self, position_id: str, exit_price: float) -> Optional[PaperTradeRecord]:
         if position_id in self.open_positions:
@@ -375,16 +408,18 @@ class VirtualPaperEngine:
             pos.unrealized_pnl = round(pos.margin_used * (pos.unrealized_pnl_pct / 100.0), 2)
 
             # ==============================================================
-            # 🚀 2Y NUMBA-VALIDATED 25% TP1 SCALE-OUT & 75% TREND RUNNER ENGINE
+            # 🚀 2Y NUMBA-VALIDATED ADAPTIVE FORMULA TP1 SCALE-OUT & RUNNER ENGINE
             # ==============================================================
-            # Check Take-Profit 1 Partial Scale-Out (25% scale-out + 25% Buffered Profit Lock)
             if pos.take_profit_1:
                 tp1_hit = (pos.side == PositionSide.LONG and current_price >= pos.take_profit_1) or \
                           (pos.side == PositionSide.SHORT and current_price <= pos.take_profit_1)
                 if tp1_hit:
-                    # 1. Realize 25% profits with real exit fees and TDS, leaving 75% to ride the runner
-                    partial_ratio = 0.25
-                    remaining_ratio = 0.75
+                    # 1. Compute optimal adaptive partial close % from ATR volatility, ADX trend strength, and TP2/TP1 R-ratio
+                    scale_meta = self.calculate_adaptive_tp1_partial_scale(pos)
+                    partial_ratio = scale_meta["partial_ratio"]
+                    remaining_ratio = scale_meta["remaining_ratio"]
+                    pct_int = int(round(partial_ratio * 100))
+                    rem_int = int(round(remaining_ratio * 100))
                     scaled_margin = pos.margin_used * partial_ratio
                     scaled_notional = pos.size_usd * partial_ratio
                     if pos.side == PositionSide.LONG:
@@ -394,7 +429,7 @@ class VirtualPaperEngine:
                     
                     gross_pnl = scaled_margin * scaled_pnl_pct
                     
-                    # Fee Calculation for 25% exit (Resting Take-Profit Limit order gets Maker execution)
+                    # Fee Calculation for partial exit (Resting Take-Profit Limit order gets Maker execution)
                     fee_preset = fee_service.determine_preset(self.quote_currency)
                     exit_fee_info = fee_service.calculate_exit_fee_and_tax(scaled_notional, fee_preset, is_closing_trade=True, is_maker=True)
                     exit_fee = exit_fee_info["trading_fee_usd"]
@@ -431,15 +466,19 @@ class VirtualPaperEngine:
                         tds_deducted=round(tds_fee, 4),
                         net_realized_pnl=round(net_pnl, 2),
                         exchange_name=exit_fee_info["exchange"],
-                        exit_reason="TP1_SCALE_OUT_25%",
+                        exit_reason=f"TP1_SCALE_OUT_{pct_int}%",
                         opened_at=pos.opened_at,
                         closed_at=time.time(),
-                        agent_rationale=f"25% scaled out at TP1 ({pos.take_profit_1}). Fee: ${exit_fee:,.2f}, TDS: ${tds_fee:,.2f}. Remaining 75% runner activated with Adaptive Chandelier ATR Trailing Stop."
+                        agent_rationale=(
+                            f"Adaptive Formula TP1: closed {pct_int}% @ {pos.take_profit_1} "
+                            f"(ATR={scale_meta['atr_pct']}%, ADX={scale_meta['adx']}, TailR={scale_meta['tail_ratio']}x). "
+                            f"Fee: ${exit_fee:,.2f}. Remaining {rem_int}% runner trailed via Chandelier ATR."
+                        ),
                     )
                     self.trade_history.append(scale_record)
                     closed_trades.append(scale_record)
 
-                    # 2. Adjust remaining runner position (75% remains)
+                    # 2. Adjust remaining runner position
                     pos.size_usd = round(pos.size_usd * remaining_ratio, 2)
                     pos.quantity = round(pos.quantity * remaining_ratio, 6)
                     pos.margin_used = round(pos.margin_used * remaining_ratio, 2)

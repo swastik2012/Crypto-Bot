@@ -884,7 +884,7 @@ class OfflineMLEngine:
         try:
             priors = self._extract_knowledge_priors(source_data_dir=source_data_dir)
             candles_map = await self._ensure_candle_data([
-                "BTCUSDT", "ETHUSDT", "XRPUSDT", "SOLUSDT", "BNBUSDT", "ADAUSDT", "DOGEUSDT", "AVAXUSDT"
+                "BTCUSDT", "ETHUSDT", "XRPUSDT", "SOLUSDT", "BNBUSDT", "DOGEUSDT", "AVAXUSDT"
             ])
             if not candles_map:
                 self.is_training = False

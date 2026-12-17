@@ -32,6 +32,10 @@ class GeminiQuotaGuard:
     If all models are exhausted, routes gracefully to NVIDIA NIM or deterministic institutional TA.
     """
     DEFAULT_CASCADE_ORDER: List[str] = [
+        "gemini-3.1-flash-lite-preview",
+        "gemini-3.1-flash-lite",
+        "gemini-3-flash-preview",
+        "gemini-4-hydrogen",
         "gemini-flash-lite-latest",
         "gemini-3.5-flash-lite",
         "gemini-3.5-flash",
@@ -311,17 +315,19 @@ class NvidiaQuotaGuard:
     FAST_CASCADE: List[str] = [
         "nvidia/nemotron-3.5-lightning-30b-a3b",
         "nvidia/nemotron-3.5-bolt-e4b",
-        "minimaxai/minimax-m3.1-flash",
+        "nvidia/nemotron-3.5-super-vl-120b-a12b",
         "nvidia/nemotron-3-ultra-550b-a55b",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
     ]
     FLAGSHIP_CASCADE: List[str] = [
-        "nvidia/nemotron-3.5-lightning-30b-a3b",
         "nvidia/nemotron-3-ultra-550b-a55b",
-        "minimaxai/minimax-m3.1-flash",
+        "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "nvidia/nemotron-3.5-lightning-30b-a3b",
         "nvidia/nemotron-3.5-bolt-e4b",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
     ]
     DEPRECATED_MODELS = {
-        "nvidia/nemotron-3.5-super-vl-120b-a12b",  # Consistently ReadTimeout >12s
+        "nvidia/nemotron-3.5-decision-8b",        # HTTP 404 Not Found on NIM catalog
         "meta/llama-3.2-11b-vision-instruct",     # Removed from NVIDIA NIM catalog
         "openai/gpt-oss-20b",                     # Removed from NVIDIA NIM catalog
         "google/gemma-3-12b-it",                  # Returns HTTP 404
@@ -389,13 +395,13 @@ async def call_nvidia_nim_json(
                 "temperature": 0.1,
                 "max_tokens": max_tokens,
             }
-            # Disable hidden chain-of-thought token bloat on Nemotron-3.5-Lightning so JSON completes in ~630ms
-            if "lightning" in cand.lower():
+            # Disable hidden chain-of-thought token bloat on Nemotron 3/3.5 models to save free daily tokens & respond in ~1s
+            if any(k in cand.lower() for k in ("lightning", "ultra", "super")):
                 payload["chat_template_kwargs"] = {"enable_thinking": False}
-            elif "ultra" in cand.lower() or "minimax" in cand.lower():
-                payload["max_tokens"] = max(max_tokens, 750)
+            elif "minimax" in cand.lower():
+                payload["max_tokens"] = max(max_tokens, 600)
 
-            eff_timeout = max(timeout_s, 10.0) if "ultra" in cand.lower() else timeout_s
+            eff_timeout = max(timeout_s, 11.0) if "ultra" in cand.lower() else timeout_s
             async with httpx.AsyncClient(timeout=httpx.Timeout(eff_timeout, connect=2.5)) as client:
                 resp = await client.post(url, headers=headers, json=payload)
 
@@ -404,6 +410,11 @@ async def call_nvidia_nim_json(
                 data = resp.json()
                 choice = data.get("choices", [{}])[0].get("message", {})
                 parsed = extract_llm_json(choice)
+                if isinstance(parsed, dict):
+                    for sk in ("safety_score", "stress_test_score", "sentiment_score", "confidence", "consensus_confidence", "monte_carlo_win_rate", "false_breakout_probability"):
+                        v = parsed.get(sk)
+                        if isinstance(v, (int, float)) and 0.0 < float(v) <= 1.0:
+                            parsed[sk] = round(float(v) * 100.0, 1)
                 cot = choice.get("reasoning_content") or ""
                 raw_text = choice.get("content") or cot
                 if parsed and (not required_keys or any(k in parsed for k in required_keys)):

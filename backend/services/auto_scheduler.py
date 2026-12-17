@@ -34,7 +34,6 @@ class AutoTradingScheduler:
             "BNB/USDT",
             "XRP/USDT",
             "DOGE/USDT",
-            "ADA/USDT",
             "AVAX/USDT",
         ]
         self.asset_cooldowns: Dict[str, float] = {}
@@ -506,11 +505,11 @@ class AutoTradingScheduler:
 
                     plan_tp1, plan_tp2, plan_sl = tp1, tp2, sl
 
-                    # Volatility-Normalized Risk Sizing (1.5% equity risk per SL hit, margin capped at 20% equity)
-                    risk_usd = eq * 0.015
-                    target_notional = risk_usd / (max(0.015, sl_dist_pct) + 0.001)
-                    max_margin_usd = eq * 0.20
-                    target_margin = min(max_margin_usd, target_notional / chosen_leverage)
+                    # Volatility-Normalized Risk Sizing (1.0% equity risk per SL hit, notional capped at 45% equity -> ~$35-$85 max SL loss, eliminating $110 oversized stops)
+                    risk_usd = eq * 0.010
+                    max_notional_usd = eq * 0.45
+                    target_notional = min(max_notional_usd, risk_usd / (max(0.015, sl_dist_pct) + 0.001))
+                    target_margin = target_notional / chosen_leverage
                     safe_cash_buffer = eq * 0.15
                     usable_cash = max(0.0, avail_cash - safe_cash_buffer)
                     target_margin = min(target_margin, usable_cash * 0.90)
@@ -520,14 +519,15 @@ class AutoTradingScheduler:
                         continue
 
                     kelly_pct = round((target_margin / max(1.0, eq)) * 100.0, 1)
-                    sizing_regime = "VOLATILITY_NORMALIZED_1.5PCT_RISK"
+                    sizing_regime = "VOLATILITY_NORMALIZED_1.0PCT_RISK"
                     print(f"[AutoTrader Dynamic Sizing] {pair} notional=${pos_size:,.2f} (Margin={kelly_pct}% eq, SL={sl_dist_pct*100:.2f}%, {chosen_leverage}x lev).")
 
                     exec_time_ms = round((time.time() - pair_start_time) * 1000, 1)
+                    entry_adx_val = float(screen_res.get("indicators", {}).get("adx_14") or 25.0) if isinstance(screen_res, dict) else 25.0
                     order_req = PlacePaperOrderRequest(
                         symbol=pair,
                         side=order_side,
-                        size_usd=pos_size or default_auto_size,
+                        size_usd=pos_size,
                         leverage=chosen_leverage,
                         entry_price=entry_p,
                         order_type=order_type_val,
@@ -538,6 +538,7 @@ class AutoTradingScheduler:
                         stop_loss=sl,
                         chandelier_atr=atr_val,
                         chandelier_multiplier=chandelier_mult,
+                        entry_adx=entry_adx_val,
                         agent_rationale=response.stage5.executive_summary,
                         execution_time_ms=exec_time_ms,
                         opened_by="AutoTrader",
@@ -675,10 +676,10 @@ class AutoTradingScheduler:
                             symbol=sib_pair, current_price=eff_sib_entry, direction=target_side.value, override_atr=sib_atr.get("atr_14")
                         )
 
-                        sib_lev = 4
+                        sib_lev = 3
                         sib_sl_pct = abs(eff_sib_entry - sib_targets["stop_loss"]) / max(1e-8, eff_sib_entry)
-                        sib_notional_risk = (eq * 0.015) / (max(0.015, sib_sl_pct) + 0.001)
-                        sib_margin = min(eq * 0.20, sib_notional_risk / sib_lev, max(0.0, avail_cash - eq * 0.15) * 0.90)
+                        sib_notional_risk = min(eq * 0.45, (eq * 0.010) / (max(0.015, sib_sl_pct) + 0.001))
+                        sib_margin = min(sib_notional_risk / sib_lev, max(0.0, avail_cash - eq * 0.15) * 0.90)
                         sib_size = round(sib_margin * sib_lev, 2)
                         if sib_size < 400.0:
                             continue
@@ -697,6 +698,7 @@ class AutoTradingScheduler:
                             stop_loss=sib_targets["stop_loss"],
                             chandelier_atr=sib_atr.get("atr_14"),
                             chandelier_multiplier=2.8,
+                            entry_adx=float(sib_ind.get("adx_14") or 22.0),
                             agent_rationale=f"Simultaneous BTC/XRP/ETH Cluster Co-Movement ({cluster_dir}): {cluster_state.get('summary', '')}",
                             execution_time_ms=15.0,
                             opened_by="AutoTrader-ClusterSync",

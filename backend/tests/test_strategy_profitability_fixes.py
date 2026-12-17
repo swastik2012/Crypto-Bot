@@ -216,3 +216,68 @@ def test_playbook_rule_filter_and_mtf_short_veto():
     mtf_bull_4h = _make_mtf("ETH/USDT", "BEARISH", "BULLISH", "BEARISH")
     veto = learning_memory_service.evaluate_setup_against_playbook("ETH/USDT", "SHORT", current_price=2500.0, mtf_data=mtf_bull_4h)
     assert veto.is_vetoed and veto.rule_id == "learn_001"
+
+
+async def test_manual_close_api_and_btc_reload_and_adaptive_tp1_formula():
+    from pathlib import Path
+    from backend.api.routes_paper import ClosePaperPositionRequest, close_position
+    from backend.models.schemas import PlacePaperOrderRequest, PositionSide
+    from backend.services.gemini_guard import GeminiQuotaGuard, NvidiaQuotaGuard
+    from backend.services.paper_engine import VirtualPaperEngine, paper_engine
+
+    # 1. Verify latest model cascades include nemotron-3-ultra and working Gemini 3/4 models
+    assert "nvidia/nemotron-3-ultra-550b-a55b" in NvidiaQuotaGuard.FLAGSHIP_CASCADE
+    assert "nvidia/nemotron-3.5-super-vl-120b-a12b" not in NvidiaQuotaGuard.DEPRECATED_MODELS
+    assert GeminiQuotaGuard.DEFAULT_CASCADE_ORDER[0] == "gemini-3.1-flash-lite-preview"
+
+    # 2. Verify BTC position < $70k survives _load_from_disk without silent margin loss
+    tmp_path = Path("/tmp/test_manual_close_and_btc_reload.json")
+    if tmp_path.exists():
+        tmp_path.unlink()
+    eng = VirtualPaperEngine(account_id="test_fix", storage_file=tmp_path)
+    eng.initialize(initial_balance=10000.0, quote_currency="USDT")
+
+    btc_pos = eng.execute_order(
+        PlacePaperOrderRequest(
+            symbol="BTC/USDT",
+            side=PositionSide.LONG,
+            size_usd=1500.0,
+            leverage=3,
+            entry_price=46000.0,
+            take_profit_1=47500.0,
+            take_profit_2=52000.0,
+            stop_loss=45100.0,
+            chandelier_atr=800.0,
+            entry_adx=38.0,
+        ),
+        current_market_price=46000.0,
+    )
+    eng_reloaded = VirtualPaperEngine(account_id="test_fix", storage_file=tmp_path)
+    assert btc_pos.position_id in eng_reloaded.open_positions, "Real BTC <$70k position must not be dropped on restart!"
+
+    # 3. Verify adaptive TP1 close formula: high volatility / chop takes larger % than strong ADX trend
+    chop_pos = btc_pos.model_copy(update={"chandelier_atr": 1400.0, "entry_adx": 16.0})
+    trend_pos = btc_pos.model_copy(update={"chandelier_atr": 600.0, "entry_adx": 42.0})
+    s_chop = eng_reloaded.calculate_adaptive_tp1_partial_scale(chop_pos)["partial_ratio"]
+    s_trend = eng_reloaded.calculate_adaptive_tp1_partial_scale(trend_pos)["partial_ratio"]
+    assert 0.20 <= s_trend < s_chop <= 0.50, f"Expected s_trend ({s_trend}) < s_chop ({s_chop}) within [0.20, 0.50]"
+
+    # 4. Verify backend /api/paper-trading/close removes open position & reconciles cash accurately
+    orig_engine_state = (dict(paper_engine.open_positions), list(paper_engine.trade_history), paper_engine.cash_balance, paper_engine.storage_file)
+    try:
+        paper_engine.storage_file = Path("/tmp/test_route_close_paper.json")
+        paper_engine.initialize(10000.0, "USDT")
+        opened = paper_engine.execute_order(
+            PlacePaperOrderRequest(symbol="ETH/USDT", side=PositionSide.LONG, size_usd=900.0, leverage=3, entry_price=1400.0),
+            current_market_price=1400.0,
+        )
+        assert opened.position_id in paper_engine.open_positions
+        with patch("backend.api.routes_paper.symbol_resolver.refresh_live_binance_prices"), \
+             patch("backend.api.routes_paper.symbol_resolver.resolve") as mock_res:
+            mock_res.return_value.best_match.current_price = 1450.0
+            state = await close_position(ClosePaperPositionRequest(position_id=opened.position_id))
+        assert len(state.open_positions) == 0
+        assert state.cash_balance > 10000.0
+        assert state.realized_pnl > 0.0
+    finally:
+        paper_engine.open_positions, paper_engine.trade_history, paper_engine.cash_balance, paper_engine.storage_file = orig_engine_state

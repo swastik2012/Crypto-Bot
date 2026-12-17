@@ -85,13 +85,15 @@ async def test_phase5_fee_optimization():
     fees_before_tp1 = test_engine.total_fees_paid
 
     # Price moves to TP1 for ETH/USDT ($3100.0)
+    expected_scale = test_engine.calculate_adaptive_tp1_partial_scale(pos_limit)["partial_ratio"]
     tp1_closed = test_engine.evaluate_price_ticks({"ETH/USDT": 3105.0})
-    assert len(tp1_closed) == 1, "TP1 must execute 25% scale-out"
+    assert len(tp1_closed) == 1, "TP1 must execute adaptive scale-out"
     tp1_trade = tp1_closed[0]
     
-    # 25% notional of $1000 is $250. Maker fee on $250 = 250 * 0.0002 = $0.05
-    print(f"  • TP1 Scale-Out Exit: 25% Notional=$250 | Exit Fee Paid=${tp1_trade.exit_fee:.4f}")
-    assert abs(tp1_trade.exit_fee - 0.05) < 0.01, f"Expected $0.05 maker exit fee on TP1, got {tp1_trade.exit_fee}"
+    # Maker fee on scaled TP1 notional ($1000 * expected_scale * 0.0002)
+    expected_tp1_fee = round(1000.0 * expected_scale * 0.0002, 4)
+    print(f"  • TP1 Scale-Out Exit: {int(expected_scale*100)}% Notional=${1000*expected_scale:.0f} | Exit Fee Paid=${tp1_trade.exit_fee:.4f}")
+    assert abs(tp1_trade.exit_fee - expected_tp1_fee) < 0.01, f"Expected ${expected_tp1_fee:.4f} maker exit fee on TP1, got {tp1_trade.exit_fee}"
 
     # When price crosses TP2 ($3200.0), parabolic expansion activates:
     test_engine.evaluate_price_ticks({"ETH/USDT": 3210.0})
@@ -102,8 +104,10 @@ async def test_phase5_fee_optimization():
     # Close remaining runner via TAKE_PROFIT_2 limit exit
     tp2_trade = test_engine._close_position(pos_runner, exit_price=3210.0, reason="TAKE_PROFIT_2")
     del test_engine.open_positions[pos_limit.position_id]
-    print(f"  • TP2 Limit Exit: Remaining Notional=$750 | Exit Fee Paid=${tp2_trade.exit_fee:.4f} (Maker)")
-    assert abs(tp2_trade.exit_fee - 0.15) < 0.01, f"Expected $0.15 maker exit fee on TP2, got {tp2_trade.exit_fee}"
+    rem_notional = 1000.0 * (1.0 - expected_scale)
+    expected_tp2_fee = round(rem_notional * 0.0002, 4)
+    print(f"  • TP2 Limit Exit: Remaining Notional=${rem_notional:.0f} | Exit Fee Paid=${tp2_trade.exit_fee:.4f} (Maker)")
+    assert abs(tp2_trade.exit_fee - expected_tp2_fee) < 0.01, f"Expected ${expected_tp2_fee:.4f} maker exit fee on TP2, got {tp2_trade.exit_fee}"
 
     # Now test Market Order hitting Stop Loss -> Must be Taker (0.05% = $0.50 on $1000)
     sl_closed = test_engine.evaluate_price_ticks({"BTC/USDT": 97900.0})

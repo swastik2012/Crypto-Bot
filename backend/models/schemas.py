@@ -92,6 +92,7 @@ class PlacePaperOrderRequest(BaseModel):
     stop_loss: Optional[float] = None
     chandelier_atr: Optional[float] = None
     chandelier_multiplier: Optional[float] = 2.5
+    entry_adx: Optional[float] = None
     order_type: str = "MARKET"  # "MARKET" or "LIMIT"
     wholesale_limit_price: Optional[float] = None
     spread_discount_pct: Optional[float] = None
@@ -145,6 +146,7 @@ class PaperPosition(BaseModel):
     trailing_stop_active: bool = False
     chandelier_atr: Optional[float] = None
     chandelier_multiplier: float = 2.5
+    entry_adx: Optional[float] = None
     tp1_hit_price: Optional[float] = None
     order_type: str = "MARKET"
     wholesale_entry_sniper: bool = False

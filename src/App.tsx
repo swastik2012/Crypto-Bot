@@ -733,44 +733,61 @@ export const App: React.FC = () => {
     setOpenPositions((prev) => [newPosition, ...prev]);
   }, []);
 
-  // Close Position Handler
-  const handleClosePosition = useCallback((positionId: string) => {
-    setOpenPositions((prevPositions) => {
-      const pos = prevPositions.find((p) => p.position_id === positionId);
-      if (!pos) return prevPositions;
-
-      const returnedCash = Math.max(0, pos.margin_used + pos.unrealized_pnl);
+  // Close Position Handler (Persisted to Backend Paper Engine + Immediate UI Update)
+  const handleClosePosition = useCallback(async (positionId: string) => {
+    const targetPos = openPositions.find((p) => p.position_id === positionId);
+    if (targetPos) {
+      const returnedCash = Math.max(0, targetPos.margin_used + targetPos.unrealized_pnl);
       setCashBalance((prev) => Math.round((prev + returnedCash) * 100) / 100);
 
       const closeTs = Math.floor(Date.now() / 1000);
-      const openTs = pos.opened_at > 1e11 ? Math.floor(pos.opened_at / 1000) : pos.opened_at;
+      const openTs = targetPos.opened_at > 1e11 ? Math.floor(targetPos.opened_at / 1000) : targetPos.opened_at;
       const closedRecord: TradeHistoryItem = {
         trade_id: `tr_${Date.now().toString(36)}`,
-        symbol: pos.symbol,
-        side: pos.side,
-        entry_price: pos.entry_price,
-        exit_price: pos.current_price,
-        take_profit_1: pos.take_profit_1 ?? pos.tp1_hit_price,
-        take_profit_2: pos.take_profit_2,
-        stop_loss: pos.stop_loss,
-        size_usd: pos.size_usd,
-        leverage: pos.leverage,
-        realized_pnl: pos.unrealized_pnl,
-        realized_pnl_pct: pos.unrealized_pnl_pct,
+        symbol: targetPos.symbol,
+        side: targetPos.side,
+        entry_price: targetPos.entry_price,
+        exit_price: targetPos.current_price,
+        take_profit_1: targetPos.take_profit_1 ?? targetPos.tp1_hit_price,
+        take_profit_2: targetPos.take_profit_2,
+        stop_loss: targetPos.stop_loss,
+        size_usd: targetPos.size_usd,
+        leverage: targetPos.leverage,
+        realized_pnl: targetPos.unrealized_pnl,
+        realized_pnl_pct: targetPos.unrealized_pnl_pct,
         exit_reason: 'MANUAL_MARKET_CLOSE',
-        opened_at: pos.opened_at,
+        opened_at: targetPos.opened_at,
         closed_at: closeTs,
-        opened_at_iso: pos.opened_at_iso,
+        opened_at_iso: targetPos.opened_at_iso,
         closed_at_iso: new Date().toLocaleString(),
         duration_seconds: Math.max(0, closeTs - openTs),
-        execution_time_ms: pos.execution_time_ms,
-        opened_by: pos.opened_by || 'AutoTrader',
+        execution_time_ms: targetPos.execution_time_ms,
+        opened_by: targetPos.opened_by || 'AutoTrader',
       };
 
       setTradeHistory((prevHistory) => [closedRecord, ...prevHistory]);
-      return prevPositions.filter((p) => p.position_id !== positionId);
-    });
-  }, []);
+      setOpenPositions((prevPositions) => prevPositions.filter((p) => p.position_id !== positionId));
+    }
+
+    const state = await api.closePaperPosition(positionId, targetPos?.current_price);
+    if (state) {
+      if (typeof state.cash_balance === 'number' && Number.isFinite(state.cash_balance)) {
+        setCashBalance(state.cash_balance);
+      }
+      if (Array.isArray(state.open_positions)) {
+        setOpenPositions(state.open_positions);
+      }
+      if (Array.isArray(state.trade_history)) {
+        setTradeHistory(
+          [...state.trade_history].reverse().map((t: any) => ({
+            ...t,
+            realized_pnl: t.net_realized_pnl ?? t.realized_pnl ?? 0,
+            closed_at: typeof t.closed_at === 'number' ? t.closed_at : Math.floor(Date.now() / 1000),
+          }))
+        );
+      }
+    }
+  }, [openPositions]);
 
   // Reset Account Handler
   const handleResetAccount = useCallback(async () => {

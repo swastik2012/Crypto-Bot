@@ -307,6 +307,20 @@ export const api = {
     return null;
   },
 
+  async closePaperPosition(positionId: string, exitPrice?: number): Promise<PaperAccountStateResponse | null> {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/paper-trading/close`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ position_id: positionId, exit_price: exitPrice }),
+      });
+      if (res.ok) return await res.json();
+    } catch (e) {
+      console.warn('[API] Close paper position error:', e);
+    }
+    return null;
+  },
+
   async resetPaperAccount(): Promise<any> {
     try {
       const res = await fetch(`${API_BASE_URL}/api/paper-trading/reset`, { method: 'POST' });
