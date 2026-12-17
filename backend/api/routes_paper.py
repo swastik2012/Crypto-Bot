@@ -1,11 +1,12 @@
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from backend.models.schemas import (
     InitializePaperAccountRequest,
     PlacePaperOrderRequest,
     PaperAccountState,
     PaperPosition,
+    validate_finite_float,
 )
 from backend.services.auth_service import require_admin, require_authenticated_user
 from backend.services.paper_engine import paper_engine
@@ -15,8 +16,13 @@ router = APIRouter(prefix="/api/paper-trading", tags=["Paper Trading Engine"])
 
 
 class ClosePaperPositionRequest(BaseModel):
-    position_id: str
+    position_id: str = Field(..., min_length=1, max_length=64)
     exit_price: Optional[float] = None
+
+    @field_validator("exit_price")
+    @classmethod
+    def _v_exit_price(cls, v: Optional[float]) -> Optional[float]:
+        return validate_finite_float(v, min_val=1e-8, max_val=100_000_000.0)
 
 @router.post("/initialize", response_model=PaperAccountState, dependencies=[Depends(require_admin)])
 async def initialize_account(req: InitializePaperAccountRequest):

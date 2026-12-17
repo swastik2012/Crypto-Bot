@@ -69,6 +69,10 @@ class Settings(BaseSettings):
     FIREBASE_APP_ID: str = os.getenv("FIREBASE_APP_ID", os.getenv("VITE_FIREBASE_APP_ID", ""))
     ADMIN_EMAILS: str = os.getenv("ADMIN_EMAILS", "swastikjuneja2012@gmail.com")
     AUTH_SECRET_KEY: str = os.getenv("AUTH_SECRET_KEY", "")
+    ALLOWED_ORIGINS: str = os.getenv(
+        "ALLOWED_ORIGINS",
+        "https://aether-trade.duckdns.org,http://localhost:5173,http://127.0.0.1:5173",
+    )
 
     class Config:
         env_file = str(backend_env) if backend_env.exists() else None

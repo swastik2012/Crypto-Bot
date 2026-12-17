@@ -114,12 +114,16 @@ export interface AuthConfigResponse {
 
 const AUTH_TOKEN_KEY = 'aethertrade_session_token_v1';
 const AUTH_USER_KEY = 'aethertrade_auth_user_v1';
+const useHttpOnlyCookieOnly = !isLocalhost && API_BASE_URL === '';
 
+let inMemoryToken = '';
 let unauthorizedListener: (() => void) | null = null;
 
 function getStoredToken(): string {
+  if (inMemoryToken) return inMemoryToken;
+  if (useHttpOnlyCookieOnly) return '';
   try {
-    return localStorage.getItem(AUTH_TOKEN_KEY) || '';
+    return sessionStorage.getItem(AUTH_TOKEN_KEY) || '';
   } catch {
     return '';
   }
@@ -149,7 +153,8 @@ export const api = {
 
   getStoredUser(): AuthUserProfile | null {
     try {
-      const raw = localStorage.getItem(AUTH_USER_KEY);
+      const storage = useHttpOnlyCookieOnly ? sessionStorage : localStorage;
+      const raw = storage.getItem(AUTH_USER_KEY);
       return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
@@ -157,18 +162,28 @@ export const api = {
   },
 
   setAuthSession(token: string, user: AuthUserProfile): void {
+    inMemoryToken = useHttpOnlyCookieOnly ? '' : token;
     try {
-      localStorage.setItem(AUTH_TOKEN_KEY, token);
-      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+      // Remove any legacy localStorage token from prior builds
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+      if (useHttpOnlyCookieOnly) {
+        sessionStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+      } else {
+        sessionStorage.setItem(AUTH_TOKEN_KEY, token);
+        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+      }
     } catch {
       // ignore storage errors
     }
   },
 
   clearAuthSession(): void {
+    inMemoryToken = '';
     try {
       localStorage.removeItem(AUTH_TOKEN_KEY);
       localStorage.removeItem(AUTH_USER_KEY);
+      sessionStorage.removeItem(AUTH_TOKEN_KEY);
+      sessionStorage.removeItem(AUTH_USER_KEY);
     } catch {
       // ignore storage errors
     }
@@ -211,9 +226,11 @@ export const api = {
   async fetchCurrentUser(): Promise<AuthUserProfile | null> {
     try {
       const token = getStoredToken();
-      if (!token) return null;
+      if (!useHttpOnlyCookieOnly && !token) return null;
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
       const res = await fetch(`${API_BASE_URL}/api/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers,
         credentials: 'include',
       });
       if (res.ok) {
@@ -232,9 +249,16 @@ export const api = {
   },
 
   async logoutAuth(): Promise<void> {
+    const token = getStoredToken();
     this.clearAuthSession();
     try {
-      await fetch(`${API_BASE_URL}/api/auth/logout`, { method: 'POST', credentials: 'include' });
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      await fetch(`${API_BASE_URL}/api/auth/logout`, {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+      });
     } catch {
       // ignore network error on logout
     }

@@ -48,16 +48,30 @@ app = FastAPI(
     version=settings.APP_VERSION,
     description="Multi-Agent AI Crypto Trading Assistant Backend with LangGraph Consensus Debate, 30-Minute Auto-Trading Loop, and Persistent Virtual Paper Engine.",
     lifespan=lifespan,
+    docs_url="/docs" if settings.DEBUG else None,
+    redoc_url="/redoc" if settings.DEBUG else None,
+    openapi_url="/openapi.json" if settings.DEBUG else None,
 )
 
-# CORS Configuration for React Frontend
+# Strict Origin CORS Policy (no wildcard + credentials combination)
+_allowed_origins = [o.strip() for o in (settings.ALLOWED_ORIGINS or "").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    return response
 
 # Include API Routers
 app.include_router(auth_router)
@@ -87,14 +101,14 @@ async def reset_auto_trader_timer():
     status = auto_scheduler.reset_timer()
     return {"status": "success", "state": status}
 
-# Agent API Diagnostics & Telemetry Endpoints
-@app.get("/api/telemetry/logs", dependencies=[Depends(require_authenticated_user)])
+# Agent API Diagnostics & Telemetry Endpoints (Admin-Only: contains internal prompts & errors)
+@app.get("/api/telemetry/logs", dependencies=[Depends(require_admin)])
 async def get_telemetry_logs(limit: int = 100, provider: Optional[str] = None):
     logs = telemetry_service.get_logs(limit=limit, provider=provider)
     summary = telemetry_service.get_summary()
     return {"status": "success", "summary": summary, "logs": logs}
 
-@app.get("/api/telemetry/summary", dependencies=[Depends(require_authenticated_user)])
+@app.get("/api/telemetry/summary", dependencies=[Depends(require_admin)])
 async def get_telemetry_summary():
     return telemetry_service.get_summary()
 

@@ -1350,8 +1350,8 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {activeView === 'telemetry' ? (
-          /* Dedicated Real-Time Agent Telemetry & API Call Diagnostics Page */
+        {activeView === 'telemetry' && isAdmin ? (
+          /* Dedicated Real-Time Agent Telemetry & API Call Diagnostics Page (Admin Only) */
           <section>
             <AgentTelemetryPage
               onRunTestAnalysis={isAdmin ? handleRunAnalysis : undefined}

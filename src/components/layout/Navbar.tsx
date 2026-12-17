@@ -337,19 +337,21 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="hidden 2xl:inline">Live Terminal</span>
                 <span className="2xl:hidden">Terminal</span>
               </button>
-              <button
-                onClick={() => onViewChange('telemetry')}
-                className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg transition-all cursor-pointer font-bold ${
-                  activeView === 'telemetry'
-                    ? 'bg-cyan-500/20 text-cyan-800 dark:text-cyan-400 border border-cyan-500/40 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
-                title="View AI Prompts, Raw Model Responses & API Call Diagnostics"
-              >
-                <span className="hidden 2xl:inline">AI Prompts & Telemetry</span>
-                <span className="2xl:hidden">Telemetry</span>
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              </button>
+              {isAdmin && (
+                <button
+                  onClick={() => onViewChange('telemetry')}
+                  className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg transition-all cursor-pointer font-bold ${
+                    activeView === 'telemetry'
+                      ? 'bg-cyan-500/20 text-cyan-800 dark:text-cyan-400 border border-cyan-500/40 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                  title="View AI Prompts, Raw Model Responses & API Call Diagnostics"
+                >
+                  <span className="hidden 2xl:inline">AI Prompts & Telemetry</span>
+                  <span className="2xl:hidden">Telemetry</span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -649,21 +651,23 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span className="mt-0.5 tracking-tight font-medium">Terminal</span>
           </button>
 
-          {/* 2. Telemetry View */}
-          <button
-            onClick={() => onViewChange && onViewChange('telemetry')}
-            className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer relative ${
-              activeView === 'telemetry'
-                ? 'text-cyan-400 font-bold'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <div className={`p-1.5 rounded-xl transition-all relative ${activeView === 'telemetry' ? 'bg-cyan-500/25 shadow-glow-cyan text-cyan-300' : 'text-slate-400'}`}>
-              <Terminal className="w-4 h-4" />
-              <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            </div>
-            <span className="mt-0.5 tracking-tight font-medium">Telemetry</span>
-          </button>
+          {/* 2. Telemetry View (Admin Only) */}
+          {isAdmin ? (
+            <button
+              onClick={() => onViewChange && onViewChange('telemetry')}
+              className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer relative ${
+                activeView === 'telemetry'
+                  ? 'text-cyan-400 font-bold'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <div className={`p-1.5 rounded-xl transition-all relative ${activeView === 'telemetry' ? 'bg-cyan-500/25 shadow-glow-cyan text-cyan-300' : 'text-slate-400'}`}>
+                <Terminal className="w-4 h-4" />
+                <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              </div>
+              <span className="mt-0.5 tracking-tight font-medium">Telemetry</span>
+            </button>
+          ) : <div />}
 
           {/* 3. AI Learner Playbook */}
           {onOpenLearningPlaybook ? (

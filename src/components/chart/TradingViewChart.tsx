@@ -59,7 +59,7 @@ const TradingViewChartComponent: React.FC<TradingViewChartProps> = ({
       });
       container.replaceChildren();
     } catch {
-      container.innerHTML = '';
+      container.replaceChildren();
     }
   };
 
@@ -105,7 +105,7 @@ const TradingViewChartComponent: React.FC<TradingViewChartProps> = ({
       support_host: 'https://www.tradingview.com',
     };
 
-    script.innerHTML = JSON.stringify(widgetConfig);
+    script.textContent = JSON.stringify(widgetConfig);
 
     // Fade out loading skeleton once script loads
     script.onload = () => {

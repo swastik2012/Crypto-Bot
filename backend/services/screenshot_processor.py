@@ -4,6 +4,9 @@ import re
 from typing import Optional, Tuple
 from PIL import Image
 
+MAX_SCREENSHOT_BYTES = 2_000_000  # 2 MB decoded image cap
+Image.MAX_IMAGE_PIXELS = 4_000_000  # Guard against Pillow decompression bombs
+
 class ScreenshotProcessor:
     @staticmethod
     def clean_base64(raw_image_str: str) -> Tuple[str, str]:
@@ -12,9 +15,11 @@ class ScreenshotProcessor:
         """
         if not raw_image_str:
             return "", "image/png"
+        if len(raw_image_str) > 2_800_000:
+            raise ValueError("Screenshot payload exceeds maximum allowed size.")
 
         # Check for data URI prefix e.g. data:image/png;base64,...
-        match = re.match(r"data:(image/\w+);base64,(.+)", raw_image_str)
+        match = re.match(r"data:(image/(?:png|jpeg|jpg|webp));base64,(.+)", raw_image_str)
         if match:
             mime_type = match.group(1)
             b64_data = match.group(2)
@@ -31,10 +36,14 @@ class ScreenshotProcessor:
             clean_data, _ = ScreenshotProcessor.clean_base64(b64_str)
             if not clean_data:
                 return False, None
-                
-            img_bytes = base64.b64decode(clean_data)
+
+            img_bytes = base64.b64decode(clean_data, validate=True)
+            if len(img_bytes) > MAX_SCREENSHOT_BYTES:
+                return False, None
             img = Image.open(io.BytesIO(img_bytes))
-            return True, img.size
+            size = img.size
+            img.verify()
+            return True, size
         except Exception:
             return False, None
 

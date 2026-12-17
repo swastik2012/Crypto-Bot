@@ -13,8 +13,9 @@ import json
 import os
 import secrets
 import time
+from collections import defaultdict, deque
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Deque, Dict, List, Literal, Optional
 
 from fastapi import Cookie, Depends, Header, HTTPException, Request, status
 from google.auth.transport import requests as google_requests
@@ -24,7 +25,8 @@ from backend.config import settings
 
 AUTH_COOKIE_NAME = "aether_session"
 AUTH_SECRET_FILE = Path(__file__).resolve().parent.parent / "data" / "auth_secret.json"
-TOKEN_TTL_SECONDS = 60 * 60 * 24  # 24 hours
+REVOKED_TOKENS_FILE = Path(__file__).resolve().parent.parent / "data" / "revoked_tokens.json"
+TOKEN_TTL_SECONDS = 60 * 60 * 8  # 8 hours
 
 RoleType = Literal["admin", "viewer"]
 
@@ -44,6 +46,43 @@ class AuthService:
     def __init__(self) -> None:
         self._cached_secret: Optional[str] = None
         self._google_request = google_requests.Request()
+        self._revoked_jtis: Dict[str, int] = self._load_revoked_tokens()
+        self._rate_buckets: Dict[str, Deque[float]] = defaultdict(deque)
+
+    @staticmethod
+    def _load_revoked_tokens() -> Dict[str, int]:
+        if not REVOKED_TOKENS_FILE.exists():
+            return {}
+        try:
+            data = json.loads(REVOKED_TOKENS_FILE.read_text())
+            now = int(time.time())
+            if isinstance(data, dict):
+                return {str(k): int(v) for k, v in data.items() if int(v) >= now}
+        except Exception:
+            pass
+        return {}
+
+    def _save_revoked_tokens(self) -> None:
+        now = int(time.time())
+        self._revoked_jtis = {k: v for k, v in self._revoked_jtis.items() if v >= now}
+        try:
+            REVOKED_TOKENS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            REVOKED_TOKENS_FILE.write_text(json.dumps(self._revoked_jtis))
+            os.chmod(REVOKED_TOKENS_FILE, 0o600)
+        except Exception:
+            pass
+
+    def check_rate_limit(self, key: str, max_requests: int = 20, window_seconds: int = 60) -> None:
+        now = time.time()
+        bucket = self._rate_buckets[key]
+        while bucket and (now - bucket[0]) > window_seconds:
+            bucket.popleft()
+        if len(bucket) >= max_requests:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many authentication attempts. Please wait a minute and try again.",
+            )
+        bucket.append(now)
 
     def _get_signing_secret(self) -> str:
         env_secret = (os.getenv("AUTH_SECRET_KEY") or getattr(settings, "AUTH_SECRET_KEY", "") or "").strip()
@@ -120,9 +159,10 @@ class AuthService:
                 audience=project_id,
             )
         except Exception as exc:
+            print(f"[AuthService] Firebase ID token verification failed: {type(exc).__name__}")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=f"Invalid or expired Google Firebase credential: {exc}",
+                detail="Invalid or expired Google Firebase credential.",
             )
 
         if not claims or not claims.get("email"):
@@ -140,6 +180,7 @@ class AuthService:
     def issue_session_token(self, user_claims: Dict[str, Any], role: RoleType) -> str:
         now = int(time.time())
         payload = {
+            "jti": secrets.token_hex(16),
             "sub": str(user_claims.get("user_id") or user_claims.get("sub") or user_claims["email"]),
             "email": str(user_claims["email"]).strip().lower(),
             "name": str(user_claims.get("name") or user_claims["email"].split("@")[0]),
@@ -155,6 +196,16 @@ class AuthService:
         sig = hmac.new(self._get_signing_secret().encode("utf-8"), signing_input, hashlib.sha256).digest()
         return f"{header_b64}.{payload_b64}.{_b64url_encode(sig)}"
 
+    def revoke_session_token(self, token: str) -> None:
+        payload = self.verify_session_token(token)
+        if not payload:
+            return
+        jti = payload.get("jti")
+        exp = int(payload.get("exp") or (int(time.time()) + TOKEN_TTL_SECONDS))
+        if jti:
+            self._revoked_jtis[str(jti)] = exp
+            self._save_revoked_tokens()
+
     def verify_session_token(self, token: str) -> Optional[Dict[str, Any]]:
         if not token or token.count(".") != 2:
             return None
@@ -167,6 +218,9 @@ class AuthService:
                 return None
             payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
             if int(payload.get("exp", 0)) < int(time.time()):
+                return None
+            jti = payload.get("jti")
+            if jti and str(jti) in self._revoked_jtis:
                 return None
             # Re-check admin allowlist if token claims admin role so revoked admins lose privilege immediately
             if payload.get("role") == "admin" and not self.is_admin_email(payload.get("email", "")):

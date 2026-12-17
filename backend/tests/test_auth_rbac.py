@@ -45,7 +45,7 @@ def test_separate_admin_and_visitor_google_logins():
         }
         r_denied = client.post(
             "/api/auth/firebase-login",
-            json={"id_token": "fake_id_token", "login_type": "admin"},
+            json={"id_token": "fake_id_token_1234567890", "login_type": "admin"},
         )
         assert r_denied.status_code == 403
         assert "not on the Admin allowlist" in r_denied.json()["detail"]
@@ -53,7 +53,7 @@ def test_separate_admin_and_visitor_google_logins():
         # 2. Non-admin email succeeds on Visitor Login -> read-only role='viewer'
         r_visitor = client.post(
             "/api/auth/firebase-login",
-            json={"id_token": "fake_id_token", "login_type": "viewer"},
+            json={"id_token": "fake_id_token_1234567890", "login_type": "viewer"},
         )
         assert r_visitor.status_code == 200
         visitor_data = r_visitor.json()
@@ -70,7 +70,7 @@ def test_separate_admin_and_visitor_google_logins():
         }
         r_admin = client.post(
             "/api/auth/firebase-login",
-            json={"id_token": "fake_admin_token", "login_type": "admin"},
+            json={"id_token": "fake_admin_token_1234567890", "login_type": "admin"},
         )
         assert r_admin.status_code == 200
         admin_data = r_admin.json()
@@ -81,7 +81,7 @@ def test_separate_admin_and_visitor_google_logins():
         # 4. Admin intentionally using Visitor Login gets read-only 'viewer' role
         r_admin_preview = client.post(
             "/api/auth/firebase-login",
-            json={"id_token": "fake_admin_token", "login_type": "viewer"},
+            json={"id_token": "fake_admin_token_1234567890", "login_type": "viewer"},
         )
         assert r_admin_preview.status_code == 200
         assert r_admin_preview.json()["user"]["role"] == "viewer"
@@ -128,3 +128,57 @@ def test_visitor_readonly_enforcement_blocks_mutations():
     # Tampered token must fail with 401
     bad_resp = client.get("/api/paper-trading/state", headers={"Authorization": f"Bearer {visitor_token}tampered"})
     assert bad_resp.status_code == 401
+
+
+def test_telemetry_admin_only_and_security_headers_and_revocation():
+    visitor_token = auth_service.issue_session_token(
+        {"user_id": "v2", "email": "visitor2@example.com", "name": "Visitor2"},
+        role="viewer",
+    )
+    admin_token = auth_service.issue_session_token(
+        {"user_id": "a1", "email": "swastikjuneja2012@gmail.com", "name": "Admin"},
+        role="admin",
+    )
+
+    # Telemetry contains prompts/endpoints -> blocked for Visitors (403), allowed for Admin (200)
+    assert client.get("/api/telemetry/logs", headers={"Authorization": f"Bearer {visitor_token}"}).status_code == 403
+    assert client.get("/api/telemetry/summary", headers={"Authorization": f"Bearer {visitor_token}"}).status_code == 403
+    adm_tel = client.get("/api/telemetry/logs", headers={"Authorization": f"Bearer {admin_token}"})
+    assert adm_tel.status_code == 200
+    assert adm_tel.headers.get("x-content-type-options") == "nosniff"
+    assert adm_tel.headers.get("x-frame-options") == "SAMEORIGIN"
+
+    # Logout revokes token jti immediately on server
+    assert client.post("/api/auth/logout", headers={"Authorization": f"Bearer {admin_token}"}).status_code == 200
+    assert client.get("/api/telemetry/logs", headers={"Authorization": f"Bearer {admin_token}"}).status_code == 401
+
+
+def test_input_bounds_and_screenshot_decompression_guard():
+    admin_token = auth_service.issue_session_token(
+        {"user_id": "a2", "email": "swastikjuneja2012@gmail.com", "name": "Admin"},
+        role="admin",
+    )
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    assert client.post("/api/paper-trading/close", headers=headers, json={"position_id": "pos_1", "exit_price": -10}).status_code == 422
+
+    from backend.services.screenshot_processor import screenshot_processor
+    huge_payload = "A" * 3_000_000
+    ok, _ = screenshot_processor.validate_and_inspect(huge_payload)
+    assert ok is False
+
+
+def test_login_rate_limiter_enforced():
+    auth_service._rate_buckets.clear()
+    with patch.object(auth_service, "verify_firebase_id_token") as mock_verify:
+        mock_verify.return_value = {
+            "user_id": "v_rl",
+            "email": "visitor@example.com",
+            "email_verified": True,
+            "name": "RL",
+        }
+        for _ in range(20):
+            r = client.post("/api/auth/firebase-login", json={"id_token": "x" * 24, "login_type": "viewer"})
+            assert r.status_code == 200
+        blocked = client.post("/api/auth/firebase-login", json={"id_token": "x" * 24, "login_type": "viewer"})
+        assert blocked.status_code == 429
+    auth_service._rate_buckets.clear()

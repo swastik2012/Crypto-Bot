@@ -522,16 +522,16 @@ class MacroCalendarStatusSchema(BaseModel):
 class AnalyzeAndTradeRequest(BaseModel):
     symbol: str = "BTC/USDT"
     timeframe: str = "1H"
-    chart_image_base64: Optional[str] = None
+    chart_image_base64: Optional[str] = Field(default=None, max_length=2_000_000)
     current_price: Optional[float] = None
-    strategy_preset: Optional[str] = "Swing Trading"
+    strategy_preset: Optional[str] = Field(default="Swing Trading", max_length=64)
     auto_execute: Optional[bool] = False
-    custom_gemini_key: Optional[str] = None
-    custom_nvidia_key: Optional[str] = None
-    custom_openai_key: Optional[str] = None
-    custom_deepseek_key: Optional[str] = None
-    custom_typesafe_key: Optional[str] = None
-    custom_jev_key: Optional[str] = None
+    custom_gemini_key: Optional[str] = Field(default=None, max_length=256)
+    custom_nvidia_key: Optional[str] = Field(default=None, max_length=256)
+    custom_openai_key: Optional[str] = Field(default=None, max_length=256)
+    custom_deepseek_key: Optional[str] = Field(default=None, max_length=256)
+    custom_typesafe_key: Optional[str] = Field(default=None, max_length=256)
+    custom_jev_key: Optional[str] = Field(default=None, max_length=256)
 
     @field_validator("symbol")
     @classmethod
