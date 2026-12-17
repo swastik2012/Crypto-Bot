@@ -1,10 +1,10 @@
 # 🤖 Crypto Bot — AetherTrade AI | Autonomous Dual-Brain Multi-Agent AI Crypto Trading Bot
 
-> **The #1 Open-Source Autonomous AI Crypto Trading Bot & Consensus Terminal** powered by **NVIDIA NIM (DeepSeek & Nemotron Reasoning & Order Flow)**, **Google Gemini Vision**, **NVIDIA NIM Quantitative Stress Engine**, and **OpenAI Risk Guard with Instant NVIDIA NIM Failover**. Features **Dynamic AI Quota & Credit Circuit Breakers**, **6 Institutional Risk Safeguards**, **Derivatives Order Flow Calibration**, **Continuous AI Trade Learning Playbook**, **TradingView Charting**, **Live API Telemetry**, and a **Virtual Paper Trading Engine**.
+> **An Open-Source Autonomous AI Crypto Trading Terminal & Hybrid ML Decision Engine** powered by **Google Gemini (`gemini-3.1-flash-lite-preview`)**, **NVIDIA NIM (`nvidia/nemotron-3-ultra-550b-a55b`, `nemotron-3.5-super-vl-120b-a12b`, `nemotron-3.5-lightning-30b-a3b`)**, **Numba-Validated Offline Machine Learning**, and **Automated Quantitative Risk Guardrails**. Features **Dual-Regime (`1D+4H`) Gating**, **Adaptive Volatility/ADX TP1 Scale-Out**, **Chandelier Trailing Runners**, **BTC Master Gatekeeper & Co-Movement Shields**, **AI Quota Circuit Breakers**, **Live Telemetry**, and a **$10k Virtual Paper Trading Engine** with persistent manual execution & closing.
 
-[![Crypto Bot](https://img.shields.io/badge/Crypto_Bot-v2.6_Dual--Brain_Autonomous-00F0FF?style=for-the-badge&logo=bitcoin&logoColor=white)](https://github.com/swastik2012/Crypto-Bot)
-[![NVIDIA NIM](https://img.shields.io/badge/NVIDIA_NIM-Nemotron_%26_DeepSeek-76B900?style=for-the-badge&logo=nvidia&logoColor=white)](https://build.nvidia.com)
-[![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
+[![Crypto Bot](https://img.shields.io/badge/Crypto_Bot-v2.7_Hybrid_ML_%2B_Multi--Agent-00F0FF?style=for-the-badge&logo=bitcoin&logoColor=white)](https://github.com/swastik2012/Crypto-Bot)
+[![NVIDIA NIM](https://img.shields.io/badge/NVIDIA_NIM-Nemotron_3_Ultra_%26_Super--VL-76B900?style=for-the-badge&logo=nvidia&logoColor=white)](https://build.nvidia.com)
+[![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.14-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![Vite](https://img.shields.io/badge/Vite-8.2-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev/)
@@ -40,15 +40,15 @@
 
 **AetherTrade AI** is a state-of-the-art, open-source **crypto bot** and automated **AI crypto trading bot** engineered to overcome the fatal failure modes of traditional single-indicator algorithms and hallucinatory single-prompt LLM bots.
 
-Rather than relying on naive moving-average crossovers or isolated text prompts, AetherTrade AI orchestrates an **institutional 6-Stage Dual-Brain Multi-Agent Consensus Debate**:
-1. **Gemini Vision**: Ingests candlestick charts to detect geometric patterns, key support/resistance levels, order blocks, and RSI divergences.
-2. **NVIDIA News Sentiment**: Scrapes and analyzes live news from **CoinDesk**, **Cointelegraph**, and **CryptoSlate** to prevent trading against macro tides.
-3. **NVIDIA DeepSeek / Nemotron (System 1 Microstructure)**: Fast quantitative reasoning over Binance perpetual futures funding rates, CVD divergence, and liquidation clusters.
-4. **NVIDIA NIM Quant (Stress Test)**: Executes **10,000 Monte Carlo path simulations** conditioned on news-adjusted volatility to verify mathematical expectancy ($R:R \ge 2.0$).
-5. **OpenAI Risk Guard with NVIDIA NIM Failover**: Acts as Chief Risk Officer & Devil's Advocate, auditing for liquidity traps, false breakouts, and predatory sweeps.
-6. **Gemini Arbiter**: Reconciles System 1 priors with System 2 cross-examination to synthesize actionable execution plans (Entry, TP1, TP2, Stop-Loss).
+Rather than relying on naive single-indicator crossovers or isolated text prompts, AetherTrade AI orchestrates an **institutional 6-Stage Hybrid Consensus & Offline ML Pipeline**:
+1. **Stage 1 — Gemini Vision (`gemini-3.1-flash-lite-preview`)**: Analyzes live candlestick charts, Triple-Screen Multi-Timeframe alignment (`1D` macro tide, `4H` structure, `15M` trigger), dynamic ATR levels, and key supply/demand zones (with fast NVIDIA NIM fallback).
+2. **Stage 2 — NVIDIA NIM News & Macro Sentiment**: Scrapes live crypto headlines and scores macro catalysts alongside BTC/ETH/XRP co-movement signals.
+3. **Stage 3 — NVIDIA Super-VL / DeepSeek & Quant Engine**: Evaluates Binance perpetual futures funding rates, CVD divergence, liquidation clusters, and executes **10,000 Monte Carlo path simulations** to verify mathematical expectancy ($R:R$).
+4. **Stage 4 — Risk Guard (`OpenAI` with `NVIDIA Nemotron 3 Ultra` / `Super-VL` Failover)**: Runs adversarial Devil's Advocate validation for liquidity sweep traps, false breakouts, and predatory order flow.
+5. **Stage 5 — Consensus Arbiter + Offline ML Blend (`ml_1797494362`)**: Reconciles cloud agent outputs with a **Numba out-of-sample verified Logistic/Linear ML model** (`54%` autonomy weight) trained locally on 2 years of multi-coin OHLCV data, real trade post-mortems, and pruned playbook rules.
+6. **Stage 6 — Adaptive TP1 Partial Scale-Out & Chandelier Trailing Execution**: Enforces `1.0%` equity risk, `45%` max notional per position, adaptive TP1 partial profit-taking (`20%–50%` based on ATR% & ADX), break-even stop ratcheting, and dynamic Chandelier runner trailing.
 
-Equipped with **automatic credit failover**, the bot never halts when API credits expire: if OpenAI or Gemini quotas are hit, tasks instantly cascade to **NVIDIA NIM flagship reasoning models** (`nvidia/nemotron-3.5-lightning-30b-a3b`) or local deterministic quantitative algorithms.
+Equipped with **AI Quota Guards** and `chat_template_kwargs={"enable_thinking": False}` on NIM reasoning models, the pipeline cascades seamlessly across `gemini-3.1-flash-lite-preview` → `gemini-3.1-flash-lite` → `gemini-3-flash-preview` → NVIDIA NIM (`nemotron-3-ultra-550b-a55b` / `nemotron-3.5-super-vl-120b-a12b` / `nemotron-3.5-lightning-30b-a3b`) → deterministic quantitative fallbacks with zero downtime.
 
 ---
 
@@ -83,47 +83,39 @@ Equipped with **automatic credit failover**, the bot never halts when API credit
 - **Stage 6: Google Gemini Arbiter** — Synthesizes the final unified verdict (`STRONG BUY`, `BUY`, `HOLD`, `SELL`), entry price, TP1, TP2, and Stop-Loss.
 
 ### 2. ⚡ Intelligent AI Quota Guards & Automatic NVIDIA NIM Failover
-- **OpenAI Quota Guard**: When OpenAI API keys return HTTP 429 (credits exhausted or rate-limited), a circuit breaker engages a 60-minute cooldown, routing all subsequent OpenAI tasks to **NVIDIA NIM** (`nvidia/nemotron-3.5-lightning-30b-a3b`) in **0.0 ms**.
-- **Gemini Quota Guard**: Automatically cascades across Gemini models (`gemini-3.5-flash` ➔ `gemini-2.5-flash` ➔ `gemini-flash-lite-latest`) with model-level cooldown tracking.
-- **Deterministic Bedrock**: If all external AI endpoints are unreachable, local algorithmic quantitative functions compute risk scores and trade grades without pipeline failure.
-- **Universal LLM JSON Extractor**: Robustly parses responses across models, extracting structured JSON from standard `content`, internal `reasoning_content` chain-of-thought, or via regex fallback.
+- **OpenAI Quota Guard**: When OpenAI API keys return HTTP 429, a 24-hour cooldown engages automatically and routes all risk-audit tasks to **NVIDIA NIM** (`nvidia/nemotron-3-ultra-550b-a55b` → `nvidia/nemotron-3.5-super-vl-120b-a12b` → `nvidia/nemotron-3.5-lightning-30b-a3b`).
+- **Gemini Quota Guard & List-Block Extractor**: Automatically cascades across verified working models (`gemini-3.1-flash-lite-preview` → `gemini-3.1-flash-lite` → `gemini-3-flash-preview` → `gemini-3.5-flash-lite` → `gemini-2.5-flash`) with `_coerce_llm_text` handling LangChain multi-part content blocks cleanly.
+- **Deterministic Bedrock & Local Offline ML**: Combines a Numba-validated Offline ML classifier with deterministic quantitative scoring so trading logic never stalls during cloud outages.
 
-### 3. 🛡️ 6 Institutional Risk Safeguards & Veto Engines
-1. **Multi-Timeframe Confluence (MTF)**: Audits 1D macro tide against 4H and 1H trends. Counter-trend setups against the 1D trend are heavily penalized or vetoed.
-2. **Phase 2 BTC Master Gatekeeper (Altcoin Protection Shield)**: Live 1H/4H Bitcoin trend monitoring. If BTC is dumping below its 1H EMA50 with falling RSI, all altcoin long executions are immediately vetoed.
-3. **Phase 3 Liquidation Sweep Sniping & Wholesale Limit Orders**: Rather than chasing market price, the engine calculates discount liquidity sweep zones to place wholesale limit orders.
-4. **Phase 4 Funding Rate Arbitrage & Positive Carry Biasing**: Incorporates Binance perpetual 8-hour funding rates. Trades earning positive funding carry receive a conviction boost; trades paying heavy funding are penalized.
-5. **Phase 5 Macro Economic Calendar & Volatility Circuit Breaker**: Evaluates upcoming Tier-1 and Tier-2 economic events (CPI, PPI, FOMC, NFP), enforcing trading lockouts or stop tightening around volatility spikes.
-6. **Phase 6 AI Trade Learner Negative Rule Playbook**: Auto-evaluates setups against dynamically learned loss rules (`pb_001`, `pb_003`, `learn_001`) to prevent repeating past mistakes.
+### 3. 🛡️ Institutional Risk Safeguards, Sizing & Veto Engines
+1. **Strict Dual-Regime (`1D + 4H`) Confluence & RSI Exhaustion Filter**: Short entries require aligned `1D` + `4H` bearish structure; `Fast Screener` skips `OVERBOUGHT_CLIMAX` (`RSI > 85`) or equilibrium markets in `~0.005s` rather than blindly fading rallies.
+2. **BTC Master Gatekeeper & BTC/XRP/ETH Co-Movement Shield**: Blocks counter-market altcoin longs/shorts when Bitcoin macro momentum disagrees.
+3. **Capital & Leverage Caps**: Risks `1.0%` of equity per trade with a hard `45%` notional cap (`3x` default leverage), preventing single stop-outs from erasing portfolio gains.
+4. **Funding Rate & Derivatives Flow Veto**: Screens out crowded leveraged traps via Binance perpetual 8h funding rates and CVD divergence.
+5. **Macro Economic Calendar Breaker**: Guards entries around Tier-1 CPI/PPI/FOMC/NFP volatility releases.
+6. **AI Playbook Negative-Rule Veto**: Enforces pruned historical lessons (`AVOID_TRAP`, `STOP_DISCIPLINE`, `REPLICATE_EDGE`) directly in Stage 5.
 
-### 4. 📐 Asymmetric Kelly Criterion Position Sizing Engine
-Allocates capital dynamically based on statistical edge and multi-timeframe alignment:
-- **⭐ Grade A+ (Full Kelly 1.0x)**: 3/3 MTF confluence, win probability $\ge 75\%$, $R:R \ge 2.2$. Capital allocation up to **15%** of equity.
-- **🔹 Grade A (Half-Kelly 0.50x)**: 2/3 MTF confluence, win probability $\ge 65\%$. Allocation capped at **9%** of equity.
-- **🔸 Grade B (Quarter-Kelly 0.25x)**: Partial confluence, win probability $\ge 52\%$. Allocation capped at **4.5%** of equity.
-- **⛔ Grade C (Vetoed 0.0x)**: Weak probability, negative mathematical expectancy, or macro misalignment. Zero capital allocated.
+### 4. 📐 Asymmetric Kelly & Expectancy Position Sizing Engine
+- Allocates capital conservatively (`1.0%` equity risk budget, capped at `45%` notional exposure per position) scaled by MTF alignment, Monte Carlo expectancy, and Grade A+/A/B/C quality tiers.
 
-### 5. 🎯 Chandelier Trailing Stop & Scale-Out Execution
-- **TP1 (Scale-Out 50%)**: When price hits Take-Profit 1, half the position is automatically locked in profit and the Stop-Loss is ratcheted to the break-even entry price.
-- **TP2 Runner with Chandelier Trailing Stop**: The remaining runner position trails behind the dynamic high-water mark, maximizing profits during extended trends and closing automatically upon a retracement.
+### 5. 🎯 Adaptive Quantitative TP1 Scale-Out & Chandelier Runner
+- **Adaptive TP1 Partial Close (`20%–50%`)**: As soon as TP1 is hit, `calculate_adaptive_tp1_partial_scale` closes an adaptive slice (`f1 = clip(0.35 + 0.10*max(0, ATR% - 1.8) - 0.14*clip((ADX - 18)/25, 0, 1) - 0.04*max(0, R_trail - 3.0), 0.20, 0.50)`), keeping larger runners in strong ADX trends and banking larger partials in volatile chop before ratcheting stop-loss toward breakeven.
+- **TP2 Runner with Chandelier Trailing Stop**: The remaining position trails dynamically behind the high/low watermark to capture trend extensions.
 
-### 6. 📚 Continuous AI Trade Learner & Evolving Playbook
-- Automatically audits completed paper trades post-mortem.
-- Synthesizes actionable negative rules (e.g., vetoing long setups when 8h funding exceeds +0.035% or when CVD exhibits bearish exhaustion).
-- Maintains agent accuracy scorecards for Gemini Vision, DeepSeek, and OpenAI Risk Guard.
+### 6. 🧠 Continuous AI Trade Learner & Local Numba Offline ML (`ENABLE_LOCAL_ML_TRAINING`)
+- Heavy Numba JIT backtesting (`2`-year OHLCV across 7 liquid coins) and Offline ML model training run **strictly on the local workstation** (`ENABLE_LOCAL_ML_TRAINING=true`) via `backend/scripts/sync_train_and_deploy_ml.py`.
+- Lightweight cloud VMs (`ENABLE_LOCAL_ML_TRAINING=false`) serve pure inference using the promoted `offline_ml_model.json` artifact alongside pruned playbook rules.
 
 ### 7. 📊 TradingView Advanced Chart & Holographic HUD
-- Official TradingView Advanced Chart widget with real-time price streaming for major cryptocurrency pairs.
-- Holographic HUD overlays displaying active Entry, TP1, TP2, and Trailing Stop levels directly over the chart.
+- Official TradingView Advanced Chart widget with real-time price streaming and HUD overlays for Entry, TP1, TP2, and Stop-Loss.
 
 ### 8. 🤖 Autonomous 30-Minute AI Auto-Trader Loop
-- Periodically scans top crypto pairs (`BTC/USDT`, `ETH/USDT`, `SOL/USDT`, `AVAX/USDT`, `DOGE/USDT`).
-- Pre-flight order flow filter screens out illiquid or toxic candidates before triggering multi-agent consensus.
-- Background 5-second tick loop monitors open positions against live price streams for instant TP/SL execution.
+- Periodically scans 7 liquid pairs (`BTC/USDT`, `ETH/USDT`, `XRP/USDT`, `SOL/USDT`, `BNB/USDT`, `DOGE/USDT`, `AVAX/USDT` — `ADA/USDT` removed after 2-year Numba & live expectancy auditing).
+- Background 5-second tick engine checks TP1 adaptive partial closes, Chandelier trailing exits, and Stop-Loss triggers in real time.
 
-### 9. 💰 Virtual Paper Trading Engine (PnL Auditor)
-- $10,000 baseline virtual capital with 1-click portfolio reset.
-- Live tracking of realized/unrealized PnL, isolated margin, open positions, and closed trade audit trails.
+### 9. 💰 Virtual Paper Trading Engine (Net PnL & Persistent Manual Controls)
+- `$10,000` baseline virtual capital tracking **net realized PnL after fees**, isolated margin, open positions, and closed trade audit trails.
+- Supports full backend persistence for both manual orders (`POST /api/paper-trading/order`) and manual position closing from the dashboard (`POST /api/paper-trading/close`).
 
 ### 10. 📡 Real-Time Agent Telemetry & Diagnostics Console
 - Live outbound LLM telemetry tracking round-trip latency (ms), HTTP status codes, tokens, and raw payloads.
@@ -216,27 +208,33 @@ flowchart TD
    ```
    Configure your keys in `backend/.env`:
    ```env
-   # Google Gemini
-   GEMINI_API_KEY=AIzaSy...
-   GEMINI_MODEL=gemini-flash-lite-latest
+   # Google Gemini (Stages 1 & 5)
+   GEMINI_API_KEY=your_gemini_api_key_here
+   GEMINI_MODEL=gemini-3.1-flash-lite-preview
 
    # NVIDIA NIM Models
-   NVIDIA_API_KEY=nvapi-...
+   NVIDIA_API_KEY=your_nvidia_nim_api_key_here
    NVIDIA_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
-   NVIDIA_DEEPSEEK_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
-   NVIDIA_REASONING_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
-   NVIDIA_FLAGSHIP_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
-   NVIDIA_RISK_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
+   NVIDIA_DEEPSEEK_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b
+   NVIDIA_REASONING_MODEL=nvidia/nemotron-3.5-super-vl-120b-a12b
+   NVIDIA_FLAGSHIP_MODEL=nvidia/nemotron-3-ultra-550b-a55b
+   NVIDIA_RISK_MODEL=nvidia/nemotron-3-ultra-550b-a55b
 
    # OpenAI (Optional - automatically fails over to NVIDIA NIM when exhausted)
-   OPENAI_API_KEY=sk-proj-...
+   OPENAI_API_KEY=your_openai_api_key_here
+
+   # Set true locally to enable Numba backtesting & Offline ML training; false on low-RAM VMs
+   ENABLE_LOCAL_ML_TRAINING=true
    ```
 
-5. **Start the Application in 1 Command**:
+5. **Run Local Tests & Start the Application**:
    ```bash
+   # Verify backend unit & profitability tests
+   backend/venv/bin/pytest backend/tests/ -o asyncio_mode=auto
+
+   # Build frontend bundle or start dev stack
+   npm run build
    ./start.sh
-   # or
-   npm start
    ```
    > 💡 *The script automatically verifies your environment, handles port conflicts, displays your local and mobile Wi-Fi URLs, and starts both the FastAPI backend and Vite frontend concurrently.*
 
@@ -255,8 +253,11 @@ flowchart TD
 | `GET` | `/api/consensus/recent-signals` | Live multi-agent consensus signals feed with real-time PnL |
 | `GET` | `/api/paper-trading/state` | Live virtual cash balance, open positions, unrealized & realized PnL |
 | `POST` | `/api/paper-trading/order` | Executes a virtual paper trading market or limit order |
+| `POST` | `/api/paper-trading/close` | Manually closes an open paper position at live market price and persists net PnL |
 | `POST` | `/api/paper-trading/reset` | Resets paper portfolio back to $10,000 baseline capital |
 | `GET` | `/api/paper-trading/learnings` | Retrieves persistent post-mortem AI trade learnings |
+| `GET` | `/api/learning/offline-model` | Returns promoted Offline ML artifact status, Numba OOS metrics, and autonomy weight |
+| `POST` | `/api/learning/train-offline-model` | Runs local Offline ML training & Numba OOS validation (disabled on hosting VMs) |
 | `GET` | `/api/learning/summary` | Evolving playbook overview, audited trade count, and rule tally |
 | `GET` | `/api/learning/playbook` | Active set of evolving trading rules and negative-rule vetoes |
 | `GET` | `/api/learning/post-mortems` | Chronological list of AI post-mortems for winning/losing trades |
@@ -290,7 +291,10 @@ Yes! AetherTrade AI includes a built-in virtual paper trading engine initialized
 Yes, the crypto bot is 100% free and open-source under the MIT License. You can clone, modify, and run it locally or deploy it on your own server.
 
 ### What cryptocurrency pairs are supported?
-AetherTrade AI supports all major cryptocurrency pairs against USDT, including **Bitcoin (BTC/USDT)**, **Ethereum (ETH/USDT)**, **Solana (SOL/USDT)**, **Avalanche (AVAX/USDT)**, **Ripple (XRP/USDT)**, and **Dogecoin (DOGE/USDT)**, with fuzzy search powered by RapidFuzz.
+AetherTrade AI monitors the 7 most liquid high-expectancy pairs in its autonomous loop — **BTC/USDT**, **ETH/USDT**, **XRP/USDT**, **SOL/USDT**, **BNB/USDT**, **DOGE/USDT**, and **AVAX/USDT** — while supporting interactive fuzzy lookup across Binance USDT pairs.
+
+### Where should Offline ML training and Numba backtests run?
+Heavy Numba simulations and Offline ML model training should always run on your local development machine (`ENABLE_LOCAL_ML_TRAINING=true`) via `backend/scripts/sync_train_and_deploy_ml.py`. Cloud VMs should run with `ENABLE_LOCAL_ML_TRAINING=false` for lightweight `~300 MB` inference hosting.
 
 ---
 

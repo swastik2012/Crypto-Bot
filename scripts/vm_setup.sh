@@ -115,13 +115,14 @@ if [ ! -d "/etc/nginx/sites-available" ]; then
     NGINX_CONF="/etc/nginx/conf.d/crypto-bot.conf"
 fi
 
+# HTTP -> Redirect all to HTTPS (configure VM_DOMAIN in environment or replace placeholder)
+VM_DOMAIN="${VM_DOMAIN:-your-domain.example.com}"
 sudo tee "$NGINX_CONF" > /dev/null <<EOF
-# HTTP -> Redirect all to HTTPS
 server {
     listen 80 default_server;
     listen [::]:80 default_server;
     server_name _;
-    return 301 https://your-domain.example.com\$request_uri;
+    return 301 https://${VM_DOMAIN}\$request_uri;
 }
 
 # HTTPS Server with Let's Encrypt SSL
@@ -129,10 +130,10 @@ server {
     listen 443 ssl default_server;
     listen [::]:443 ssl default_server;
     http2 on;
-    server_name your-domain.example.com _;
+    server_name ${VM_DOMAIN} _;
 
-    ssl_certificate /etc/letsencrypt/live/your-domain.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/your-domain.example.com/privkey.pem;
+    ssl_certificate /etc/letsencrypt/live/${VM_DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${VM_DOMAIN}/privkey.pem;
     include /etc/letsencrypt/options-ssl-nginx.conf;
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
 

@@ -3,6 +3,13 @@
 .env.local
 .env.*.local
 *.env
+*.key
+*.pem
+*.p12
+*.crt
+*.pfx
+secrets/
+.secrets/
 
 # Dependencies
 node_modules/
@@ -27,12 +34,25 @@ __pycache__/
 .coverage
 htmlcov/
 
-# Local database & paper trade persistence
+# Local database, backups & paper trade persistence
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+*.bak
+backups/
 backend/data/*.json
 backend/data/vm_sync/
 backend/backups/
-backend/data/historical_candles/*_latest.json
+backend/data/historical_candles/*.json
 !backend/data/.gitkeep
+
+# Executive PDFs & One-Pagers (keep offline / do not push to GitHub)
+*.pdf
+*.docx
+*.doc
+AetherTrade_Amazon_One_Pager.pdf
+docs/*.pdf
 
 # Logs & temporary files
 /logs/

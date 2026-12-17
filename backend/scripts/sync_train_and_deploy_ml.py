@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT_DIR))
 from backend.services.offline_ml_engine import DATA_DIR, MODEL_FILE, offline_ml_engine
 
 VM_HOST = os.getenv("CRYPTO_BOT_VM_HOST", "ubuntu@YOUR_VM_IP")
-VM_SSH_KEY = os.getenv("CRYPTO_BOT_VM_SSH_KEY", "ssh_key.key")
+VM_SSH_KEY = os.getenv("CRYPTO_BOT_VM_SSH_KEY", str(Path.home() / ".ssh" / "id_rsa"))
 VM_REMOTE_DATA_DIR = "/home/ubuntu/Crypto-Bot/backend/data"
 VM_SYNC_DIR = DATA_DIR / "vm_sync"
 

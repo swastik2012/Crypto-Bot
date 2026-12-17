@@ -21,7 +21,7 @@ BACKUP_ROOT = ROOT_DIR / "backend" / "backups"
 LATEST_DIR = BACKUP_ROOT / "latest"
 
 VM_HOST = os.getenv("CRYPTO_BOT_VM_HOST", "ubuntu@YOUR_VM_IP")
-VM_SSH_KEY = os.getenv("CRYPTO_BOT_VM_SSH_KEY", "ssh_key.key")
+VM_SSH_KEY = os.getenv("CRYPTO_BOT_VM_SSH_KEY", str(Path.home() / ".ssh" / "id_rsa"))
 VM_REMOTE_DATA_DIR = "/home/ubuntu/Crypto-Bot/backend/data"
 RETENTION_DAYS = int(os.getenv("CRYPTO_BOT_BACKUP_RETENTION_DAYS", "30"))
 
