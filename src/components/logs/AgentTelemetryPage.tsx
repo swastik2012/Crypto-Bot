@@ -56,6 +56,7 @@ export interface TelemetrySummary {
 interface AgentTelemetryPageProps {
   onRunTestAnalysis?: () => void;
   isAnalyzing?: boolean;
+  isAdmin?: boolean;
 }
 
 const STAGE_TEMPLATES = [
@@ -272,6 +273,7 @@ ARBITRATION MANDATES:
 export const AgentTelemetryPage: React.FC<AgentTelemetryPageProps> = ({
   onRunTestAnalysis,
   isAnalyzing = false,
+  isAdmin = true,
 }) => {
   const [logs, setLogs] = useState<TelemetryLogEntry[]>([]);
   const [summary, setSummary] = useState<TelemetrySummary>({
@@ -459,7 +461,7 @@ export const AgentTelemetryPage: React.FC<AgentTelemetryPageProps> = ({
 
           {/* Quick Action Controls */}
           <div className="flex items-center gap-2 flex-wrap">
-            {onRunTestAnalysis && (
+            {isAdmin && onRunTestAnalysis && (
               <button
                 onClick={onRunTestAnalysis}
                 disabled={isAnalyzing}
@@ -483,13 +485,15 @@ export const AgentTelemetryPage: React.FC<AgentTelemetryPageProps> = ({
               <span>{autoRefresh ? 'Streaming: ON' : 'Streaming: PAUSED'}</span>
             </button>
 
-            <button
-              onClick={handleClearLogs}
-              className="p-2 rounded-xl bg-slate-200/60 dark:bg-dark-850 hover:bg-rose-500/20 text-slate-500 hover:text-rose-400 border border-slate-300/40 dark:border-white/5 transition-colors cursor-pointer"
-              title="Clear Telemetry Log Buffer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+            {isAdmin && (
+              <button
+                onClick={handleClearLogs}
+                className="p-2 rounded-xl bg-slate-200/60 dark:bg-dark-850 hover:bg-rose-500/20 text-slate-500 hover:text-rose-400 border border-slate-300/40 dark:border-white/5 transition-colors cursor-pointer"
+                title="Clear Telemetry Log Buffer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 

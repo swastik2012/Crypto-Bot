@@ -1,7 +1,8 @@
 import asyncio
 import time
-from typing import Set
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from typing import Optional, Set
+from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
+from backend.services.auth_service import AUTH_COOKIE_NAME, auth_service
 from backend.services.paper_engine import paper_engine
 from backend.services.symbol_resolver import symbol_resolver
 
@@ -28,7 +29,11 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 @router.websocket("/ws/live-stream")
-async def websocket_endpoint(websocket: WebSocket):
+async def websocket_endpoint(websocket: WebSocket, token: Optional[str] = Query(default=None)):
+    raw_token = token or websocket.cookies.get(AUTH_COOKIE_NAME, "")
+    if not auth_service.verify_session_token(raw_token):
+        await websocket.close(code=4401)
+        return
     await manager.connect(websocket)
     try:
         # Initial greeting & state

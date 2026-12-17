@@ -1,13 +1,14 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from backend.models.schemas import AnalyzeAndTradeRequest, AnalyzeAndTradeResponse, validate_clean_symbol
 from backend.agents.graph import consensus_pipeline
+from backend.services.auth_service import require_admin, require_authenticated_user
 from backend.services.symbol_resolver import symbol_resolver
 from backend.services.screenshot_processor import screenshot_processor
 from backend.services.analysis_cache import analysis_cache
 
 router = APIRouter(prefix="/api", tags=["Multi-Agent Consensus Analysis"])
 
-@router.post("/analyze-and-trade", response_model=AnalyzeAndTradeResponse)
+@router.post("/analyze-and-trade", response_model=AnalyzeAndTradeResponse, dependencies=[Depends(require_admin)])
 async def analyze_and_trade(req: AnalyzeAndTradeRequest):
     """
     Ingests Base64 chart screenshot, timeframe, and crypto pair.
@@ -42,7 +43,7 @@ async def analyze_and_trade(req: AnalyzeAndTradeRequest):
     analysis_cache.set(req.symbol, response, timeframe=req.timeframe)
     return response
 
-@router.get("/analysis/latest/{symbol}")
+@router.get("/analysis/latest/{symbol}", dependencies=[Depends(require_authenticated_user)])
 async def get_latest_analysis(symbol: str):
     """
     Returns the latest multi-agent consensus analysis for a given cryptocurrency symbol.
@@ -55,7 +56,7 @@ async def get_latest_analysis(symbol: str):
     data = await analysis_cache.get_or_synthesize_analysis(clean_sym)
     return {"status": "success", "symbol": clean_sym, "data": data}
 
-@router.get("/consensus/recent-signals")
+@router.get("/consensus/recent-signals", dependencies=[Depends(require_authenticated_user)])
 async def get_recent_consensus_signals(limit: int = 10):
     """
     Returns live multi-agent consensus signals feed with dynamically updated prices and PnL.

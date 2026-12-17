@@ -117,8 +117,9 @@ export function formatDuration(seconds: number): string {
 interface OpenPositionsCardProps {
   positions: OpenPositionItem[];
   history: TradeHistoryItem[];
-  onClosePosition: (positionId: string) => void;
+  onClosePosition?: (positionId: string) => void;
   onResetAccount?: () => void;
+  isAdmin?: boolean;
 }
 
 const PositionDurationTicker: React.FC<{ openedAt: number }> = React.memo(({ openedAt }) => {
@@ -153,6 +154,7 @@ export const OpenPositionsCard: React.FC<OpenPositionsCardProps> = ({
   history,
   onClosePosition,
   onResetAccount,
+  isAdmin = true,
 }) => {
   const { formatPrice } = useCurrency();
   const [activeTab, setActiveTab] = useState<'OPEN' | 'HISTORY' | 'GRAPH'>('OPEN');
@@ -253,7 +255,7 @@ export const OpenPositionsCard: React.FC<OpenPositionsCardProps> = ({
             </button>
           </div>
 
-          {onResetAccount && (
+          {isAdmin && onResetAccount && (
             <button
               onClick={onResetAccount}
               className="p-2 rounded-xl bg-slate-200/60 dark:bg-dark-800 text-slate-500 hover:text-rose-500 transition-all text-xs cursor-pointer"
@@ -420,16 +422,22 @@ export const OpenPositionsCard: React.FC<OpenPositionsCardProps> = ({
                         </span>
                       </div>
 
-                      {/* 1-Click Market Close Position */}
-                      <motion.button
-                        whileHover={{ scale: 1.04 }}
-                        whileTap={{ scale: 0.96 }}
-                        onClick={() => onClosePosition(pos.position_id)}
-                        className="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-700 dark:text-rose-400 font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
-                      >
-                        <XCircle className="w-3.5 h-3.5" />
-                        <span>Market Close Position</span>
-                      </motion.button>
+                      {/* 1-Click Market Close Position (Admin Only) */}
+                      {isAdmin && onClosePosition ? (
+                        <motion.button
+                          whileHover={{ scale: 1.04 }}
+                          whileTap={{ scale: 0.96 }}
+                          onClick={() => onClosePosition(pos.position_id)}
+                          className="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-700 dark:text-rose-400 font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Market Close Position</span>
+                        </motion.button>
+                      ) : (
+                        <span className="px-2.5 py-1 rounded-xl bg-slate-200/70 dark:bg-dark-800 text-slate-400 font-bold text-[10px]">
+                          Read-Only Mode
+                        </span>
+                      )}
                     </div>
                   </motion.div>
                 );

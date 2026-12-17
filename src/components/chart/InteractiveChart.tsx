@@ -30,12 +30,13 @@ interface InteractiveChartProps {
   candles: CandleData[];
   timeInterval: TimeInterval;
   onTimeIntervalChange: (interval: TimeInterval) => void;
-  onRunAnalysis: () => void;
+  onRunAnalysis?: () => void;
   isAnalyzing: boolean;
   activeStageNumber: number;
   keyLevels: SupportResistanceLevel[];
   darkMode: boolean;
   pipelineData?: FullDebatePipelineData;
+  isAdmin?: boolean;
 }
 
 export const InteractiveChart: React.FC<InteractiveChartProps> = ({
@@ -49,6 +50,7 @@ export const InteractiveChart: React.FC<InteractiveChartProps> = ({
   keyLevels,
   darkMode,
   pipelineData,
+  isAdmin = true,
 }) => {
   const { formatPrice } = useCurrency();
   const [showAiOverlays, setShowAiOverlays] = useState<boolean>(true);
@@ -603,33 +605,39 @@ export const InteractiveChart: React.FC<InteractiveChartProps> = ({
           <span className="truncate">Ingesting <b>{tvSymbol}</b> [{formatPrice(p)}] into LangGraph</span>
         </div>
 
-        <motion.button
-          whileHover={{ scale: 1.03, boxShadow: '0 0 30px rgba(0, 240, 255, 0.4)' }}
-          whileTap={{ scale: 0.96 }}
-          onClick={onRunAnalysis}
-          disabled={isAnalyzing}
-          className={`w-full sm:w-auto relative group overflow-hidden px-5 sm:px-6 py-3 min-h-[48px] rounded-2xl font-mono text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all shadow-lg cursor-pointer ${
-            isAnalyzing
-              ? 'bg-slate-600 text-slate-200 cursor-not-allowed'
-              : 'bg-gradient-to-r from-cyan-500 via-blue-600 to-purple-600 text-white shadow-glow-cyan'
-          }`}
-        >
-          {/* Animated Shimmer Stripe */}
-          <div className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-1000 bg-gradient-to-r from-transparent via-white/20 to-transparent pointer-events-none" />
+        {isAdmin && onRunAnalysis ? (
+          <motion.button
+            whileHover={{ scale: 1.03, boxShadow: '0 0 30px rgba(0, 240, 255, 0.4)' }}
+            whileTap={{ scale: 0.96 }}
+            onClick={onRunAnalysis}
+            disabled={isAnalyzing}
+            className={`w-full sm:w-auto relative group overflow-hidden px-5 sm:px-6 py-3 min-h-[48px] rounded-2xl font-mono text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all shadow-lg cursor-pointer ${
+              isAnalyzing
+                ? 'bg-slate-600 text-slate-200 cursor-not-allowed'
+                : 'bg-gradient-to-r from-cyan-500 via-blue-600 to-purple-600 text-white shadow-glow-cyan'
+            }`}
+          >
+            {/* Animated Shimmer Stripe */}
+            <div className="absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-1000 bg-gradient-to-r from-transparent via-white/20 to-transparent pointer-events-none" />
 
-          {isAnalyzing ? (
-            <>
-              <RefreshCw className="w-4 h-4 animate-spin text-cyan-300" />
-              <span>Running Stage {activeStageNumber}/5 Consensus...</span>
-            </>
-          ) : (
-            <>
-              <Scan className="w-4 h-4 text-cyan-200 group-hover:rotate-90 transition-transform duration-300" />
-              <span>Capture & Run Multi-Agent Analysis</span>
-              <Zap className="w-4 h-4 text-yellow-300" />
-            </>
-          )}
-        </motion.button>
+            {isAnalyzing ? (
+              <>
+                <RefreshCw className="w-4 h-4 animate-spin text-cyan-300" />
+                <span>Running Stage {activeStageNumber}/5 Consensus...</span>
+              </>
+            ) : (
+              <>
+                <Scan className="w-4 h-4 text-cyan-200 group-hover:rotate-90 transition-transform duration-300" />
+                <span>Capture & Run Multi-Agent Analysis</span>
+                <Zap className="w-4 h-4 text-yellow-300" />
+              </>
+            )}
+          </motion.button>
+        ) : (
+          <div className="px-4 py-2.5 rounded-2xl bg-slate-200/70 dark:bg-dark-800/80 border border-slate-300/60 dark:border-white/10 text-slate-500 dark:text-slate-400 font-mono text-xs font-bold">
+            Visitor View-Only Mode · Auto-Trader &amp; Live Feed Only
+          </div>
+        )}
       </div>
 
     </GlassCard>

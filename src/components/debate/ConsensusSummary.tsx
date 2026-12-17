@@ -22,11 +22,12 @@ import { useCurrency } from '../../context/CurrencyContext';
 
 interface ConsensusSummaryProps {
   arbiterData: Stage5GeminiArbiterOutput;
-  onExecuteTrade: () => void;
+  onExecuteTrade?: () => void;
   mtfConfluence?: MultiTimeframeConfluence;
   macroStatus?: MacroCalendarStatus;
   btcGatekeeper?: BTCGatekeeperStatus;
   playbookVeto?: PlaybookVetoStatus;
+  isAdmin?: boolean;
 }
 
 export const ConsensusSummary: React.FC<ConsensusSummaryProps> = ({
@@ -36,6 +37,7 @@ export const ConsensusSummary: React.FC<ConsensusSummaryProps> = ({
   macroStatus,
   btcGatekeeper,
   playbookVeto,
+  isAdmin = true,
 }) => {
   const { formatPrice } = useCurrency();
   const { consensusSignal, consensusConfidence, executionPlan, executiveSummary, keyInvalidationCondition, agentConsensusMatrix } = arbiterData;
@@ -466,23 +468,30 @@ export const ConsensusSummary: React.FC<ConsensusSummaryProps> = ({
             )}
           </div>
 
-          {/* 1-Click Paper Trade Button */}
-          <motion.button
-            whileHover={{ scale: 1.03 }}
-            whileTap={{ scale: 0.96 }}
-            onClick={onExecuteTrade}
-            className={`w-full sm:w-auto px-5 py-3 min-h-[48px] rounded-2xl font-mono text-xs sm:text-sm font-black flex items-center justify-center gap-2 cursor-pointer shadow-lg ${
-              isBullish
-                ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 shadow-glow-emerald'
-                : isNeutral
-                ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 shadow-md'
-                : 'bg-gradient-to-r from-rose-500 to-red-600 text-white shadow-glow-rose'
-            }`}
-          >
-            <DollarSign className="w-4 h-4" />
-            <span>{isBullish ? 'Execute Long Paper Trade' : isNeutral ? 'Setup Range Monitor Order' : 'Execute Short Paper Trade'}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </motion.button>
+          {/* 1-Click Paper Trade Button (Admin Only) */}
+          {isAdmin && onExecuteTrade ? (
+            <motion.button
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.96 }}
+              onClick={onExecuteTrade}
+              className={`w-full sm:w-auto px-5 py-3 min-h-[48px] rounded-2xl font-mono text-xs sm:text-sm font-black flex items-center justify-center gap-2 cursor-pointer shadow-lg ${
+                isBullish
+                  ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 shadow-glow-emerald'
+                  : isNeutral
+                  ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 shadow-md'
+                  : 'bg-gradient-to-r from-rose-500 to-red-600 text-white shadow-glow-rose'
+              }`}
+            >
+              <DollarSign className="w-4 h-4" />
+              <span>{isBullish ? 'Execute Long Paper Trade' : isNeutral ? 'Setup Range Monitor Order' : 'Execute Short Paper Trade'}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </motion.button>
+          ) : (
+            <div className="px-4 py-2.5 rounded-2xl bg-slate-200/70 dark:bg-dark-800/80 border border-slate-300/60 dark:border-white/10 text-slate-500 dark:text-slate-400 font-mono text-xs font-bold flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-amber-400" />
+              <span>Read-Only Visitor · Trade Execution Locked</span>
+            </div>
+          )}
         </div>
 
       </div>

@@ -19,9 +19,10 @@ import { DebateTranscript } from './DebateTranscript';
 
 interface DebatePipelineProps {
   pipelineData: FullDebatePipelineData;
-  onExecuteTrade: () => void;
+  onExecuteTrade?: () => void;
   activeStageNumber: number;
   isAnalyzing: boolean;
+  isAdmin?: boolean;
 }
 
 export const DebatePipeline: React.FC<DebatePipelineProps> = ({
@@ -29,6 +30,7 @@ export const DebatePipeline: React.FC<DebatePipelineProps> = ({
   onExecuteTrade,
   activeStageNumber,
   isAnalyzing,
+  isAdmin = true,
 }) => {
   const [selectedStageTab, setSelectedStageTab] = useState<number>(6);
   const [activeViewMode, setActiveViewMode] = useState<'consensus' | 'breakdown' | 'transcript'>('consensus');
@@ -204,6 +206,7 @@ export const DebatePipeline: React.FC<DebatePipelineProps> = ({
             <ConsensusSummary
               arbiterData={pipelineData.stage5}
               onExecuteTrade={onExecuteTrade}
+              isAdmin={isAdmin}
               mtfConfluence={pipelineData.stage1?.multiTimeframeConfluence}
               macroStatus={pipelineData.macroStatus}
               btcGatekeeper={pipelineData.btcGatekeeper}

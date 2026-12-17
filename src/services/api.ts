@@ -90,11 +90,160 @@ export interface AutoTraderStatus {
   recent_logs: Array<any>;
 }
 
+export interface AuthUserProfile {
+  uid: string;
+  email: string;
+  name: string;
+  picture?: string;
+  role: 'admin' | 'viewer';
+  is_admin: boolean;
+  eligible_admin?: boolean;
+}
+
+export interface AuthConfigResponse {
+  firebase_configured: boolean;
+  firebase_config: {
+    apiKey?: string;
+    authDomain?: string;
+    projectId?: string;
+    storageBucket?: string;
+    messagingSenderId?: string;
+    appId?: string;
+  };
+}
+
+const AUTH_TOKEN_KEY = 'aethertrade_session_token_v1';
+const AUTH_USER_KEY = 'aethertrade_auth_user_v1';
+
+let unauthorizedListener: (() => void) | null = null;
+
+function getStoredToken(): string {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+async function authFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const token = getStoredToken();
+  const headers = new Headers(init.headers || {});
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  const response = await fetch(input, {
+    ...init,
+    headers,
+    credentials: 'include',
+  });
+  if (response.status === 401 && unauthorizedListener) {
+    unauthorizedListener();
+  }
+  return response;
+}
+
 export const api = {
+  getAuthToken(): string {
+    return getStoredToken();
+  },
+
+  getStoredUser(): AuthUserProfile | null {
+    try {
+      const raw = localStorage.getItem(AUTH_USER_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  },
+
+  setAuthSession(token: string, user: AuthUserProfile): void {
+    try {
+      localStorage.setItem(AUTH_TOKEN_KEY, token);
+      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
+    } catch {
+      // ignore storage errors
+    }
+  },
+
+  clearAuthSession(): void {
+    try {
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+      localStorage.removeItem(AUTH_USER_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  },
+
+  setUnauthorizedHandler(cb: (() => void) | null): void {
+    unauthorizedListener = cb;
+  },
+
+  getAuthorizedWebSocketUrl(): string {
+    const token = getStoredToken();
+    return token ? `${WS_BASE_URL}?token=${encodeURIComponent(token)}` : WS_BASE_URL;
+  },
+
+  async fetchAuthConfig(): Promise<AuthConfigResponse> {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/auth/config`);
+      if (res.ok) return await res.json();
+    } catch (e) {
+      console.warn('[API] Auth config error:', e);
+    }
+    return { firebase_configured: false, firebase_config: {} };
+  },
+
+  async firebaseLogin(idToken: string, loginType: 'admin' | 'viewer'): Promise<{ access_token: string; user: AuthUserProfile }> {
+    const res = await fetch(`${API_BASE_URL}/api/auth/firebase-login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ id_token: idToken, login_type: loginType }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.detail || `Authentication failed (${res.status})`);
+    }
+    this.setAuthSession(data.access_token, data.user);
+    return data;
+  },
+
+  async fetchCurrentUser(): Promise<AuthUserProfile | null> {
+    try {
+      const token = getStoredToken();
+      if (!token) return null;
+      const res = await fetch(`${API_BASE_URL}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${token}` },
+        credentials: 'include',
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.user) {
+          this.setAuthSession(token, data.user);
+          return data.user;
+        }
+      } else if (res.status === 401) {
+        this.clearAuthSession();
+      }
+    } catch (e) {
+      console.warn('[API] Current user check error:', e);
+    }
+    return null;
+  },
+
+  async logoutAuth(): Promise<void> {
+    this.clearAuthSession();
+    try {
+      await fetch(`${API_BASE_URL}/api/auth/logout`, { method: 'POST', credentials: 'include' });
+    } catch {
+      // ignore network error on logout
+    }
+  },
+
   // 1. Fetch Real-time Live Ticker Prices (from Backend / Binance Vision)
   async fetchLiveTicker(symbol: string): Promise<LiveTicker | null> {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/search-symbol`, {
+      const response = await authFetch(`${API_BASE_URL}/api/search-symbol`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query: symbol, limit: 1 }),
@@ -145,7 +294,7 @@ export const api = {
   // 1b. Fetch Curated Supported Assets with Live Prices from Backend
   async fetchSupportedAssets(): Promise<CryptoAsset[] | null> {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/supported-assets`);
+      const response = await authFetch(`${API_BASE_URL}/api/supported-assets`);
       if (response.ok) {
         const data = await response.json();
         if (data.assets && Array.isArray(data.assets)) {
@@ -161,7 +310,7 @@ export const api = {
   // 2. Fuzzy Symbol Search
   async searchSymbol(query: string, preferredQuote: string = 'USDT'): Promise<SymbolSearchResult> {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/search-symbol`, {
+      const response = await authFetch(`${API_BASE_URL}/api/search-symbol`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ query, preferred_quote: preferredQuote, limit: 6 }),
@@ -191,7 +340,7 @@ export const api = {
   // 3. Fetch Paper Trading Account State
   async getPaperAccountState(): Promise<PaperAccountStateResponse | null> {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/paper-trading/state`);
+      const response = await authFetch(`${API_BASE_URL}/api/paper-trading/state`);
       if (!response.ok) throw new Error('Failed to fetch state');
       return await response.json();
     } catch (e) {
@@ -216,7 +365,7 @@ export const api = {
     custom_jev_key?: string;
   }) {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/analyze-and-trade`, {
+      const response = await authFetch(`${API_BASE_URL}/api/analyze-and-trade`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -232,7 +381,7 @@ export const api = {
   async fetchLatestAnalysis(symbol: string): Promise<any> {
     try {
       const clean = symbol.replace('/', '').toUpperCase();
-      const res = await fetch(`${API_BASE_URL}/api/analysis/latest/${clean}`);
+      const res = await authFetch(`${API_BASE_URL}/api/analysis/latest/${clean}`);
       if (res.ok) {
         const data = await res.json();
         return data.data;
@@ -246,7 +395,7 @@ export const api = {
   // 5. Autonomous 30-Minute Trader Controls
   async getAutoTraderStatus(): Promise<AutoTraderStatus | null> {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/auto-trader/status`);
+      const res = await authFetch(`${API_BASE_URL}/api/auto-trader/status`);
       if (res.ok) return await res.json();
     } catch {
       // Offline fallback
@@ -256,7 +405,7 @@ export const api = {
 
   async toggleAutoTrader(): Promise<boolean> {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/auto-trader/toggle`, { method: 'POST' });
+      const res = await authFetch(`${API_BASE_URL}/api/auto-trader/toggle`, { method: 'POST' });
       if (res.ok) {
         const data = await res.json();
         return data.is_running;
@@ -274,7 +423,7 @@ export const api = {
     total_count: number;
   } | null> {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/consensus/recent-signals?limit=10`);
+      const res = await authFetch(`${API_BASE_URL}/api/consensus/recent-signals?limit=10`);
       if (res.ok) {
         return await res.json();
       }
@@ -286,7 +435,7 @@ export const api = {
 
   async triggerAutoTraderNow() {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/auto-trader/trigger-now`, { method: 'POST' });
+      const res = await authFetch(`${API_BASE_URL}/api/auto-trader/trigger-now`, { method: 'POST' });
       if (res.ok) return await res.json();
     } catch (e) {
       console.warn('[API] Trigger auto trader cycle error:', e);
@@ -296,7 +445,7 @@ export const api = {
 
   async resetAutoTraderTimer(): Promise<AutoTraderStatus | null> {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/auto-trader/reset-timer`, { method: 'POST' });
+      const res = await authFetch(`${API_BASE_URL}/api/auto-trader/reset-timer`, { method: 'POST' });
       if (res.ok) {
         const data = await res.json();
         return data.state;
@@ -319,7 +468,7 @@ export const api = {
     agent_rationale?: string;
   }): Promise<any | null> {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/paper-trading/order`, {
+      const res = await authFetch(`${API_BASE_URL}/api/paper-trading/order`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -344,7 +493,7 @@ export const api = {
 
   async closePaperPosition(positionId: string, exitPrice?: number): Promise<PaperAccountStateResponse | null> {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/paper-trading/close`, {
+      const res = await authFetch(`${API_BASE_URL}/api/paper-trading/close`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ position_id: positionId, exit_price: exitPrice }),
@@ -358,7 +507,7 @@ export const api = {
 
   async resetPaperAccount(): Promise<any> {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/paper-trading/reset`, { method: 'POST' });
+      const res = await authFetch(`${API_BASE_URL}/api/paper-trading/reset`, { method: 'POST' });
       if (res.ok) return await res.json();
     } catch (e) {
       console.warn('[API] Reset paper account error:', e);
@@ -375,7 +524,7 @@ export const api = {
       if (provider && provider !== 'All') {
         url.searchParams.append('provider', provider);
       }
-      const res = await fetch(url.toString());
+      const res = await authFetch(url.toString());
       if (res.ok) return await res.json();
     } catch (e) {
       console.warn('[API] Telemetry logs fetch error:', e);
@@ -385,7 +534,7 @@ export const api = {
 
   async clearTelemetryLogs() {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/telemetry/clear`, { method: 'POST' });
+      const res = await authFetch(`${API_BASE_URL}/api/telemetry/clear`, { method: 'POST' });
       if (res.ok) return await res.json();
     } catch (e) {
       console.warn('[API] Clear telemetry logs error:', e);
@@ -395,7 +544,7 @@ export const api = {
 
   async getTradeLearnings(): Promise<{ status: string; count: number; learnings: any[] }> {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/paper-trading/learnings`);
+      const res = await authFetch(`${API_BASE_URL}/api/paper-trading/learnings`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return await res.json();
     } catch (e) {
@@ -407,7 +556,7 @@ export const api = {
   // 7. Fetch Real-time Live Forex Exchange Rates (USD/INR etc)
   async fetchForexRates(): Promise<Record<string, number> | null> {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/forex/rates`);
+      const res = await authFetch(`${API_BASE_URL}/api/forex/rates`);
       if (res.ok) {
         const data = await res.json();
         if (data && data.rates) return data.rates;
@@ -450,7 +599,7 @@ export const api = {
   // 9. Fetch Real-time Macroeconomic Calendar & Circuit Breaker Status
   async fetchMacroCalendarStatus(): Promise<any> {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/macro-calendar/status`);
+      const res = await authFetch(`${API_BASE_URL}/api/macro-calendar/status`);
       if (res.ok) {
         return await res.json();
       }
@@ -471,7 +620,7 @@ export const api = {
 
   async fetchMacroCalendarEvents(limit: number = 10): Promise<any[]> {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/macro-calendar/events?limit=${limit}`);
+      const res = await authFetch(`${API_BASE_URL}/api/macro-calendar/events?limit=${limit}`);
       if (res.ok) {
         return await res.json();
       }
@@ -483,7 +632,7 @@ export const api = {
 
   async fetchLearningSummary(): Promise<any> {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/learning/summary`);
+      const res = await authFetch(`${API_BASE_URL}/api/learning/summary`);
       if (res.ok) {
         return await res.json();
       }
@@ -495,7 +644,7 @@ export const api = {
 
   async fetchTradePostMortems(limit: number = 25): Promise<any[]> {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/learning/post-mortems?limit=${limit}`);
+      const res = await authFetch(`${API_BASE_URL}/api/learning/post-mortems?limit=${limit}`);
       if (res.ok) {
         return await res.json();
       }
@@ -507,7 +656,7 @@ export const api = {
 
   async fetchPlaybookRules(): Promise<{ status: string; count: number; rules: any[] }> {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/learning/rules`);
+      const res = await authFetch(`${API_BASE_URL}/api/learning/rules`);
       if (res.ok) {
         return await res.json();
       }
@@ -519,7 +668,7 @@ export const api = {
 
   async triggerAuditAll(limit: number = 15): Promise<any> {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/learning/audit-all?limit=${limit}`, {
+      const res = await authFetch(`${API_BASE_URL}/api/learning/audit-all?limit=${limit}`, {
         method: 'POST',
       });
       if (res.ok) {

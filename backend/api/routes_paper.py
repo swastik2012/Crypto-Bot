@@ -1,5 +1,5 @@
 from typing import Optional
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from backend.models.schemas import (
     InitializePaperAccountRequest,
@@ -7,6 +7,7 @@ from backend.models.schemas import (
     PaperAccountState,
     PaperPosition,
 )
+from backend.services.auth_service import require_admin, require_authenticated_user
 from backend.services.paper_engine import paper_engine
 from backend.services.symbol_resolver import symbol_resolver
 
@@ -17,7 +18,7 @@ class ClosePaperPositionRequest(BaseModel):
     position_id: str
     exit_price: Optional[float] = None
 
-@router.post("/initialize", response_model=PaperAccountState)
+@router.post("/initialize", response_model=PaperAccountState, dependencies=[Depends(require_admin)])
 async def initialize_account(req: InitializePaperAccountRequest):
     """
     Initialize or configure paper trading capital, leverage limits, and quote currency.
@@ -30,14 +31,14 @@ async def initialize_account(req: InitializePaperAccountRequest):
     )
     return state
 
-@router.get("/state", response_model=PaperAccountState)
+@router.get("/state", response_model=PaperAccountState, dependencies=[Depends(require_authenticated_user)])
 async def get_account_state(limit: Optional[int] = None):
     """
     Returns live portfolio balance, open positions, unrealized PnL, win rate, and trade logs.
     """
     return paper_engine.get_state(limit=limit)
 
-@router.post("/order", response_model=PaperPosition)
+@router.post("/order", response_model=PaperPosition, dependencies=[Depends(require_admin)])
 async def place_order(order: PlacePaperOrderRequest):
     """
     Executes a virtual market or limit order with user leverage and custom TP/SL.
@@ -49,7 +50,7 @@ async def place_order(order: PlacePaperOrderRequest):
     position = paper_engine.execute_order(order, market_price)
     return position
 
-@router.post("/close", response_model=PaperAccountState)
+@router.post("/close", response_model=PaperAccountState, dependencies=[Depends(require_admin)])
 async def close_position(req: ClosePaperPositionRequest):
     """
     Manually closes an open paper position at live market price and persists updated account state.
@@ -73,14 +74,14 @@ async def close_position(req: ClosePaperPositionRequest):
         raise HTTPException(status_code=404, detail=f"Failed to close position {req.position_id}")
     return paper_engine.get_state()
 
-@router.post("/reset", response_model=PaperAccountState)
+@router.post("/reset", response_model=PaperAccountState, dependencies=[Depends(require_admin)])
 async def reset_account():
     """
     Resets paper trading account back to $10,000 baseline.
     """
     return paper_engine.initialize(initial_balance=10000.0)
 
-@router.get("/learnings")
+@router.get("/learnings", dependencies=[Depends(require_authenticated_user)])
 async def get_trade_learnings():
     """
     Returns persistent self-learning post-mortem memory and failure/success rules.

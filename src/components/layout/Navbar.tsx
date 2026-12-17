@@ -22,10 +22,12 @@ import {
   AlertTriangle,
   Info,
   Brain,
+  LogOut,
+  Lock,
 } from 'lucide-react';
 import type { CryptoAsset, MacroCalendarStatus } from '../../types';
 import { Badge } from '../common/Badge';
-import { api, type AutoTraderStatus } from '../../services/api';
+import { api, type AuthUserProfile, type AutoTraderStatus } from '../../services/api';
 import { useCurrency } from '../../context/CurrencyContext';
 
 interface NavbarProps {
@@ -34,7 +36,7 @@ interface NavbarProps {
   selectedAsset: CryptoAsset;
   assets: CryptoAsset[];
   onSelectAsset: (asset: CryptoAsset) => void;
-  onOpenConfig: () => void;
+  onOpenConfig?: () => void;
   onOpenLearningPlaybook?: () => void;
   isAnalyzing: boolean;
   paperBalance?: number;
@@ -46,6 +48,8 @@ interface NavbarProps {
   onResetAutoTraderTimer?: () => void;
   activeView?: 'terminal' | 'telemetry';
   onViewChange?: (view: 'terminal' | 'telemetry') => void;
+  authUser?: AuthUserProfile | null;
+  onLogout?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -66,7 +70,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   onResetAutoTraderTimer,
   activeView = 'terminal',
   onViewChange,
+  authUser,
+  onLogout,
 }) => {
+  const isAdmin = Boolean(authUser?.is_admin && authUser?.role === 'admin');
   const { currency, toggleCurrency, formatPrice, liveInrRate } = useCurrency();
   const [assetDropdownOpen, setAssetDropdownOpen] = useState(false);
   const [macroDropdownOpen, setMacroDropdownOpen] = useState(false);
@@ -349,9 +356,9 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Center: Autonomous 30-Minute AI Engine Controller & Macro Calendar */}
         <div className="hidden lg:flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {onToggleAutoTrader && (
+          {autoTraderStatus && (
             <motion.div
-              whileHover={{ scale: 1.02 }}
+              whileHover={{ scale: isAdmin ? 1.02 : 1 }}
               className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-xl text-xs font-mono font-bold transition-all border ${
                 isAutoActive
                   ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/40 shadow-glow-emerald'
@@ -359,9 +366,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               <button
-                onClick={onToggleAutoTrader}
-                className="flex items-center gap-1 sm:gap-1.5 cursor-pointer"
-                title={`Click to Pause / Resume ${intervalMins}-Minute Auto-Trader`}
+                onClick={isAdmin ? onToggleAutoTrader : undefined}
+                disabled={!isAdmin}
+                className={`flex items-center gap-1 sm:gap-1.5 ${isAdmin ? 'cursor-pointer' : 'cursor-default'}`}
+                title={isAdmin ? `Click to Pause / Resume ${intervalMins}-Minute Auto-Trader` : 'Auto-Trader Status (Read-Only for Visitors)'}
               >
                 <Bot className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                 <span className="hidden 2xl:inline">{intervalMins}m Auto:</span>
@@ -376,14 +384,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </span>
               </button>
 
-              {/* Dedicated Reset Auto-Trader Timer Button */}
-              <button
-                onClick={handleResetTimerClick}
-                className="ml-0.5 p-0.5 sm:p-1 rounded hover:bg-emerald-500/25 text-slate-400 hover:text-emerald-400 transition-colors cursor-pointer"
-                title={`Reset ${intervalMins}-Minute Auto-Trader Countdown Timer Back to ${formatCountdown(intervalSecs)}`}
-              >
-                <RotateCcw className="w-2.5 h-2.5 hover:rotate-180 transition-transform duration-300" />
-              </button>
+              {/* Dedicated Reset Auto-Trader Timer Button (Admin Only) */}
+              {isAdmin && onResetAutoTraderTimer && (
+                <button
+                  onClick={handleResetTimerClick}
+                  className="ml-0.5 p-0.5 sm:p-1 rounded hover:bg-emerald-500/25 text-slate-400 hover:text-emerald-400 transition-colors cursor-pointer"
+                  title={`Reset ${intervalMins}-Minute Auto-Trader Countdown Timer Back to ${formatCountdown(intervalSecs)}`}
+                >
+                  <RotateCcw className="w-2.5 h-2.5 hover:rotate-180 transition-transform duration-300" />
+                </button>
+              )}
             </motion.div>
           )}
 
@@ -534,8 +544,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               </span>
             </div>
 
-            {/* 1-Click Reset Account Button (Desktop) */}
-            {onResetPaperAccount && (
+            {/* 1-Click Reset Account Button (Desktop, Admin Only) */}
+            {isAdmin && onResetPaperAccount && (
               <button
                 onClick={onResetPaperAccount}
                 className="hidden sm:inline-flex p-0.5 sm:p-1 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer shrink-0 ml-0.5"
@@ -568,17 +578,38 @@ export const Navbar: React.FC<NavbarProps> = ({
             </motion.button>
           )}
 
-          {/* Agent Parameters & Settings Button (Desktop - available in bottom dock on mobile) */}
-          <motion.button
-            whileHover={{ scale: 1.04 }}
-            whileTap={{ scale: 0.96 }}
-            onClick={onOpenConfig}
-            className="hidden sm:flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-cyan-500/15 to-blue-500/15 hover:from-cyan-500/25 hover:to-blue-500/25 text-slate-800 dark:text-slate-100 border border-cyan-500/30 font-mono text-xs font-bold transition-all shadow-xs shrink-0 cursor-pointer"
-            title="Configure AI Models & Parameters"
-          >
-            <Sliders className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-            <span className="shrink-0 hidden xl:inline">Agents</span>
-          </motion.button>
+          {/* Agent Parameters & Settings Button (Admin Only) */}
+          {isAdmin && onOpenConfig && (
+            <motion.button
+              whileHover={{ scale: 1.04 }}
+              whileTap={{ scale: 0.96 }}
+              onClick={onOpenConfig}
+              className="hidden sm:flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-cyan-500/15 to-blue-500/15 hover:from-cyan-500/25 hover:to-blue-500/25 text-slate-800 dark:text-slate-100 border border-cyan-500/30 font-mono text-xs font-bold transition-all shadow-xs shrink-0 cursor-pointer"
+              title="Configure AI Models & Parameters"
+            >
+              <Sliders className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <span className="shrink-0 hidden xl:inline">Agents</span>
+            </motion.button>
+          )}
+
+          {/* Authenticated Role Pill + Sign Out */}
+          {authUser && (
+            <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-slate-200/70 dark:bg-dark-850/90 border border-slate-300/50 dark:border-white/10 font-mono text-[11px] shrink-0">
+              {!isAdmin && <Lock className="w-3 h-3 text-amber-400 shrink-0" />}
+              <span className={`font-bold ${isAdmin ? 'text-cyan-400' : 'text-amber-400'}`}>
+                {isAdmin ? 'ADMIN' : 'VIEWER'}
+              </span>
+              {onLogout && (
+                <button
+                  onClick={onLogout}
+                  className="p-1 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer"
+                  title={`Signed in as ${authUser.email} — Click to Sign Out`}
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Theme Toggle Button (Guaranteed Visible & Shrink-Protected) */}
           <motion.button
@@ -649,7 +680,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           ) : <div />}
 
           {/* 4. 30m Auto-Trader Controller */}
-          {onToggleAutoTrader ? (
+          {isAdmin && onToggleAutoTrader ? (
             <button
               onClick={onToggleAutoTrader}
               className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all cursor-pointer ${
@@ -668,21 +699,30 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {isAutoActive ? formatCountdown(localSecondsLeft) : 'Paused'}
               </span>
             </button>
+          ) : (
+            <div className="flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-500">
+              <div className="p-1.5 rounded-xl bg-slate-800/60 text-amber-400">
+                <Lock className="w-4 h-4" />
+              </div>
+              <span className="mt-0.5 tracking-tight font-medium text-[9px]">Viewer</span>
+            </div>
+          )}
+
+          {/* 5. Agents Config (Admin Only) */}
+          {isAdmin && onOpenConfig ? (
+            <button
+              onClick={onOpenConfig}
+              className="flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-400 hover:text-cyan-300 transition-all cursor-pointer"
+            >
+              <div className="p-1.5 rounded-xl text-cyan-400 hover:bg-cyan-500/20">
+                <Sliders className="w-4 h-4" />
+              </div>
+              <span className="mt-0.5 tracking-tight font-medium">Agents</span>
+            </button>
           ) : <div />}
 
-          {/* 5. Agents Config */}
-          <button
-            onClick={onOpenConfig}
-            className="flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-400 hover:text-cyan-300 transition-all cursor-pointer"
-          >
-            <div className="p-1.5 rounded-xl text-cyan-400 hover:bg-cyan-500/20">
-              <Sliders className="w-4 h-4" />
-            </div>
-            <span className="mt-0.5 tracking-tight font-medium">Agents</span>
-          </button>
-
-          {/* 6. 1-Click Paper Reset */}
-          {onResetPaperAccount ? (
+          {/* 6. 1-Click Paper Reset (Admin) / Sign Out (Visitor) */}
+          {isAdmin && onResetPaperAccount ? (
             <button
               onClick={onResetPaperAccount}
               className="flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-400 hover:text-rose-400 transition-all cursor-pointer"
@@ -692,6 +732,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <RotateCcw className="w-4 h-4" />
               </div>
               <span className="mt-0.5 tracking-tight font-medium">Reset</span>
+            </button>
+          ) : onLogout ? (
+            <button
+              onClick={onLogout}
+              className="flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-400 hover:text-rose-400 transition-all cursor-pointer"
+              title="Sign Out"
+            >
+              <div className="p-1.5 rounded-xl hover:bg-rose-500/20 text-rose-400">
+                <LogOut className="w-4 h-4" />
+              </div>
+              <span className="mt-0.5 tracking-tight font-medium">Logout</span>
             </button>
           ) : <div />}
 

@@ -10,7 +10,9 @@ import { AgentConfigModal } from './components/config/AgentConfigModal';
 import { PaperTradeModal } from './components/trade/PaperTradeModal';
 import { AILearningPlaybookModal } from './components/trade/AILearningPlaybookModal';
 import { AgentTelemetryPage } from './components/logs/AgentTelemetryPage';
-import { api, type AutoTraderStatus } from './services/api';
+import { LoginPage } from './components/auth/LoginPage';
+import { signOutFirebaseClient } from './lib/firebase';
+import { api, type AuthConfigResponse, type AuthUserProfile, type AutoTraderStatus } from './services/api';
 import {
   SUPPORTED_ASSETS,
   generateCandleData,
@@ -38,6 +40,49 @@ const STORAGE_KEYS = {
 export const App: React.FC = () => {
   // Theme State (Default: Dark Mode)
   const [darkMode, setDarkMode] = useState<boolean>(() => true);
+
+  // Firebase Auth & RBAC Session State
+  const [authUser, setAuthUser] = useState<AuthUserProfile | null>(() => api.getStoredUser());
+  const [authChecked, setAuthChecked] = useState<boolean>(false);
+  const [authConfig, setAuthConfig] = useState<AuthConfigResponse>({ firebase_configured: false, firebase_config: {} });
+  const isAdmin = Boolean(authUser?.is_admin && authUser?.role === 'admin');
+
+  useEffect(() => {
+    let mounted = true;
+    api.setUnauthorizedHandler(() => {
+      api.clearAuthSession();
+      if (mounted) setAuthUser(null);
+    });
+    const initAuth = async () => {
+      const [cfg, me] = await Promise.all([
+        api.fetchAuthConfig(),
+        api.fetchCurrentUser(),
+      ]);
+      if (!mounted) return;
+      setAuthConfig(cfg);
+      setAuthUser(me);
+      setAuthChecked(true);
+    };
+    initAuth();
+    return () => {
+      mounted = false;
+      api.setUnauthorizedHandler(null);
+    };
+  }, []);
+
+  const handleLoginSuccess = useCallback((user: AuthUserProfile, token: string) => {
+    api.setAuthSession(token, user);
+    setAuthUser(user);
+    setAuthChecked(true);
+  }, []);
+
+  const handleLogout = useCallback(async () => {
+    await signOutFirebaseClient();
+    await api.logoutAuth();
+    setIsConfigOpen(false);
+    setIsTradeModalOpen(false);
+    setAuthUser(null);
+  }, []);
 
   useEffect(() => {
     const bgColor = darkMode ? '#070A11' : '#F1F5F9';
@@ -110,8 +155,9 @@ export const App: React.FC = () => {
     return '1H';
   });
 
-  // Fetch Live Curated Supported Assets on Mount
+  // Fetch Live Curated Supported Assets when authenticated
   useEffect(() => {
+    if (!authUser) return;
     let isMounted = true;
     const loadLiveAssets = async () => {
       const liveAssets = await api.fetchSupportedAssets();
@@ -135,7 +181,7 @@ export const App: React.FC = () => {
     };
     loadLiveAssets();
     return () => { isMounted = false; };
-  }, []);
+  }, [authUser]);
 
   const handleTimeIntervalChange = useCallback((newInterval: TimeInterval) => {
     setTimeInterval(newInterval);
@@ -197,6 +243,7 @@ export const App: React.FC = () => {
 
   // 1. Memory-Optimized Poll Auto-Trader Status, Paper Account, and Live Consensus Signals
   useEffect(() => {
+    if (!authUser) return;
     let isMounted = true;
     let pollInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -381,14 +428,16 @@ export const App: React.FC = () => {
       if (pollInterval) clearInterval(pollInterval);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, []);
+  }, [authUser]);
 
   const handleToggleAutoTrader = useCallback(async () => {
+    if (!isAdmin) return;
     const isRunning = await api.toggleAutoTrader();
     setAutoTraderStatus((prev) => prev ? { ...prev, is_running: isRunning } : null);
-  }, []);
+  }, [isAdmin]);
 
   const handleResetAutoTraderTimer = useCallback(async () => {
+    if (!isAdmin) return;
     const st = await api.resetAutoTraderTimer();
     if (st) {
       setAutoTraderStatus(st);
@@ -399,10 +448,11 @@ export const App: React.FC = () => {
         next_run_timestamp: Date.now() / 1000 + (prev.interval_seconds || 1800),
       } : null);
     }
-  }, []);
+  }, [isAdmin]);
 
   // Sync real-time live price for selected asset with background throttling
   useEffect(() => {
+    if (!authUser) return;
     let isMounted = true;
     let priceInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -454,7 +504,7 @@ export const App: React.FC = () => {
       if (priceInterval) clearInterval(priceInterval);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [selectedAsset.symbol]);
+  }, [selectedAsset.symbol, authUser]);
 
   // Load and refresh real-time multi-agent consensus signals
   const loadRecentSignals = useCallback(async () => {
@@ -581,6 +631,7 @@ export const App: React.FC = () => {
 
   // Sync Live Analysis from Backend or initialize on Asset / Timeframe change (No price tick overrides)
   useEffect(() => {
+    if (!authUser) return;
     let isMounted = true;
     const syncAnalysis = async () => {
       // 1. Check if backend has recent live analysis for this coin
@@ -596,7 +647,7 @@ export const App: React.FC = () => {
     };
     syncAnalysis();
     return () => { isMounted = false; };
-  }, [selectedAsset.symbol, timeInterval]);
+  }, [selectedAsset.symbol, timeInterval, authUser]);
 
   // Keep Consensus Baseline and targets in lockstep with real-time live prices
   useEffect(() => {
@@ -695,6 +746,7 @@ export const App: React.FC = () => {
     takeProfit2: number;
     stopLoss: number;
   }) => {
+    if (!isAdmin) return;
     const backendPos = await api.placePaperOrder({
       symbol: order.symbol,
       side: order.side,
@@ -753,10 +805,11 @@ export const App: React.FC = () => {
     };
 
     setOpenPositions((prev) => [newPosition, ...prev]);
-  }, []);
+  }, [isAdmin]);
 
   // Close Position Handler (Persisted to Backend Paper Engine + Immediate UI Update)
   const handleClosePosition = useCallback(async (positionId: string) => {
+    if (!isAdmin) return;
     const targetPos = openPositions.find((p) => p.position_id === positionId);
     if (targetPos) {
       const returnedCash = Math.max(0, targetPos.margin_used + targetPos.unrealized_pnl);
@@ -809,10 +862,11 @@ export const App: React.FC = () => {
         );
       }
     }
-  }, [openPositions]);
+  }, [openPositions, isAdmin]);
 
   // Reset Account Handler
   const handleResetAccount = useCallback(async () => {
+    if (!isAdmin) return;
     if (window.confirm('Reset virtual paper trading account back to $10,000 capital & clear all positions?')) {
       const state = await api.resetPaperAccount();
       if (state) {
@@ -828,7 +882,7 @@ export const App: React.FC = () => {
       localStorage.removeItem(STORAGE_KEYS.OPEN_POSITIONS);
       localStorage.removeItem(STORAGE_KEYS.TRADE_HISTORY);
     }
-  }, []);
+  }, [isAdmin]);
 
   // Pure Dynamic Multi-Agent Consensus Mapper (No hardcoded signals or scores)
   const mapBackendToPipelineData = useCallback((
@@ -1171,7 +1225,7 @@ export const App: React.FC = () => {
 
   // Handler for running the 6-Stage Dual-Brain Multi-Agent Analysis
   const handleRunAnalysis = useCallback(async () => {
-    if (isAnalyzing) return;
+    if (!isAdmin || isAnalyzing) return;
     setIsAnalyzing(true);
     setActiveStageNumber(1);
 
@@ -1239,6 +1293,24 @@ export const App: React.FC = () => {
     }
   }, [isAnalyzing, selectedAsset, timeInterval, agentConfig, mapBackendToPipelineData]);
 
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-100 dark:bg-[#070A11] text-slate-500 dark:text-slate-300 font-mono text-xs">
+        Verifying Google Firebase session...
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return (
+      <LoginPage
+        firebaseConfigured={authConfig.firebase_configured}
+        firebaseConfig={authConfig.firebase_config}
+        onLoginSuccess={handleLoginSuccess}
+      />
+    );
+  }
+
   return (
     <div className="relative min-h-screen w-full max-w-full overflow-x-hidden flex flex-col font-sans bg-slate-100 dark:bg-[#070A11] text-slate-900 dark:text-slate-100 transition-colors duration-300">
 
@@ -1252,28 +1324,39 @@ export const App: React.FC = () => {
         selectedAsset={selectedAsset}
         assets={assetsList}
         onSelectAsset={setSelectedAsset}
-        onOpenConfig={() => setIsConfigOpen(true)}
+        onOpenConfig={isAdmin ? () => setIsConfigOpen(true) : undefined}
         onOpenLearningPlaybook={() => setIsLearningModalOpen(true)}
         isAnalyzing={isAnalyzing}
         paperBalance={totalEquity}
         paperPnL={overallPnlPct}
         autoTraderStatus={autoTraderStatus}
         macroStatus={macroStatus}
-        onToggleAutoTrader={handleToggleAutoTrader}
-        onResetPaperAccount={handleResetAccount}
-        onResetAutoTraderTimer={handleResetAutoTraderTimer}
+        onToggleAutoTrader={isAdmin ? handleToggleAutoTrader : undefined}
+        onResetPaperAccount={isAdmin ? handleResetAccount : undefined}
+        onResetAutoTraderTimer={isAdmin ? handleResetAutoTraderTimer : undefined}
         activeView={activeView}
         onViewChange={handleViewChange}
+        authUser={authUser}
+        onLogout={handleLogout}
       />
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-[1920px] w-full mx-auto px-2 sm:px-4 lg:px-6 py-3 sm:py-5 pb-dock md:pb-8 space-y-4 sm:space-y-6 z-10">
+        {!isAdmin && (
+          <div className="px-4 py-2.5 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-300 font-mono text-xs flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <b>Read-Only Visitor Mode</b> — Signed in as <b>{authUser.email}</b>. Trading, closing positions, resetting the DB, auto-trader controls, and API settings are locked to Admins.
+            </span>
+          </div>
+        )}
+
         {activeView === 'telemetry' ? (
           /* Dedicated Real-Time Agent Telemetry & API Call Diagnostics Page */
           <section>
             <AgentTelemetryPage
-              onRunTestAnalysis={handleRunAnalysis}
+              onRunTestAnalysis={isAdmin ? handleRunAnalysis : undefined}
               isAnalyzing={isAnalyzing}
+              isAdmin={isAdmin}
             />
           </section>
         ) : (
@@ -1286,12 +1369,13 @@ export const App: React.FC = () => {
                 candles={candles}
                 timeInterval={timeInterval}
                 onTimeIntervalChange={handleTimeIntervalChange}
-                onRunAnalysis={handleRunAnalysis}
+                onRunAnalysis={isAdmin ? handleRunAnalysis : undefined}
                 isAnalyzing={isAnalyzing}
                 activeStageNumber={activeStageNumber}
                 keyLevels={pipelineData.stage1.keyLevels}
                 darkMode={darkMode}
                 pipelineData={pipelineData}
+                isAdmin={isAdmin}
               />
             </section>
 
@@ -1299,9 +1383,10 @@ export const App: React.FC = () => {
             <section>
               <DebatePipeline
                 pipelineData={pipelineData}
-                onExecuteTrade={() => setIsTradeModalOpen(true)}
+                onExecuteTrade={isAdmin ? () => setIsTradeModalOpen(true) : undefined}
                 activeStageNumber={activeStageNumber}
                 isAnalyzing={isAnalyzing}
+                isAdmin={isAdmin}
               />
             </section>
 
@@ -1311,8 +1396,9 @@ export const App: React.FC = () => {
                 <OpenPositionsCard
                   positions={openPositions}
                   history={tradeHistory}
-                  onClosePosition={handleClosePosition}
-                  onResetAccount={handleResetAccount}
+                  onClosePosition={isAdmin ? handleClosePosition : undefined}
+                  onResetAccount={isAdmin ? handleResetAccount : undefined}
+                  isAdmin={isAdmin}
                 />
               </section>
             )}
@@ -1334,27 +1420,32 @@ export const App: React.FC = () => {
       {/* System Status Footer */}
       <Footer />
 
-      {/* Agent Configurations Drawer / Modal */}
-      <AgentConfigModal
-        isOpen={isConfigOpen}
-        onClose={() => setIsConfigOpen(false)}
-        config={agentConfig}
-        onSaveConfig={(newConfig) => setAgentConfig(newConfig)}
-      />
+      {/* Agent Configurations Drawer / Modal (Admin Only) */}
+      {isAdmin && (
+        <AgentConfigModal
+          isOpen={isConfigOpen}
+          onClose={() => setIsConfigOpen(false)}
+          config={agentConfig}
+          onSaveConfig={(newConfig) => setAgentConfig(newConfig)}
+        />
+      )}
 
-      {/* Simulated 1-Click Paper Trade Execution Modal */}
-      <PaperTradeModal
-        isOpen={isTradeModalOpen}
-        onClose={() => setIsTradeModalOpen(false)}
-        asset={selectedAsset}
-        consensusData={pipelineData.stage5}
-        onExecuteTradeOrder={handleExecuteTradeOrder}
-      />
+      {/* Simulated 1-Click Paper Trade Execution Modal (Admin Only) */}
+      {isAdmin && (
+        <PaperTradeModal
+          isOpen={isTradeModalOpen}
+          onClose={() => setIsTradeModalOpen(false)}
+          asset={selectedAsset}
+          consensusData={pipelineData.stage5}
+          onExecuteTradeOrder={handleExecuteTradeOrder}
+        />
+      )}
 
       {/* Autonomous AI Trade Learner & Evolving Playbook Modal */}
       <AILearningPlaybookModal
         isOpen={isLearningModalOpen}
         onClose={() => setIsLearningModalOpen(false)}
+        isAdmin={isAdmin}
       />
 
     </div>

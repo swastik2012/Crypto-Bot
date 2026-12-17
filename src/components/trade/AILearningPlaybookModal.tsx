@@ -15,11 +15,13 @@ import type { AIPlaybookSummary, AITradeAuditPostMortem } from '../../types';
 interface AILearningPlaybookModalProps {
   isOpen: boolean;
   onClose: () => void;
+  isAdmin?: boolean;
 }
 
 export const AILearningPlaybookModal: React.FC<AILearningPlaybookModalProps> = ({
   isOpen,
   onClose,
+  isAdmin = true,
 }) => {
   const [summary, setSummary] = useState<AIPlaybookSummary | null>(null);
   const [postMortems, setPostMortems] = useState<AITradeAuditPostMortem[]>([]);
@@ -99,14 +101,16 @@ export const AILearningPlaybookModal: React.FC<AILearningPlaybookModalProps> = (
             </div>
 
             <div className="flex items-center gap-2 self-end sm:self-auto">
-              <button
-                onClick={handleTriggerAuditAll}
-                disabled={isAuditing || isLoading}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-400 font-mono text-xs font-bold transition-all disabled:opacity-50"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${isAuditing || isLoading ? 'animate-spin' : ''}`} />
-                <span>{isAuditing ? 'Auditing Trades...' : isLoading ? 'Syncing...' : 'Run AI Post-Mortem Audit'}</span>
-              </button>
+              {isAdmin && (
+                <button
+                  onClick={handleTriggerAuditAll}
+                  disabled={isAuditing || isLoading}
+                  className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-400 font-mono text-xs font-bold transition-all disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isAuditing || isLoading ? 'animate-spin' : ''}`} />
+                  <span>{isAuditing ? 'Auditing Trades...' : isLoading ? 'Syncing...' : 'Run AI Post-Mortem Audit'}</span>
+                </button>
+              )}
               <button
                 onClick={onClose}
                 className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors"

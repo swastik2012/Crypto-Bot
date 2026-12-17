@@ -60,6 +60,16 @@ class Settings(BaseSettings):
     # Offline ML Training Gate (True on local dev/training workstation, False on hosting-only VM)
     ENABLE_LOCAL_ML_TRAINING: bool = os.getenv("ENABLE_LOCAL_ML_TRAINING", "true").lower() in ("1", "true", "yes")
 
+    # Firebase Authentication & RBAC Settings
+    FIREBASE_API_KEY: str = os.getenv("FIREBASE_API_KEY", os.getenv("VITE_FIREBASE_API_KEY", ""))
+    FIREBASE_AUTH_DOMAIN: str = os.getenv("FIREBASE_AUTH_DOMAIN", os.getenv("VITE_FIREBASE_AUTH_DOMAIN", ""))
+    FIREBASE_PROJECT_ID: str = os.getenv("FIREBASE_PROJECT_ID", os.getenv("VITE_FIREBASE_PROJECT_ID", ""))
+    FIREBASE_STORAGE_BUCKET: str = os.getenv("FIREBASE_STORAGE_BUCKET", os.getenv("VITE_FIREBASE_STORAGE_BUCKET", ""))
+    FIREBASE_MESSAGING_SENDER_ID: str = os.getenv("FIREBASE_MESSAGING_SENDER_ID", os.getenv("VITE_FIREBASE_MESSAGING_SENDER_ID", ""))
+    FIREBASE_APP_ID: str = os.getenv("FIREBASE_APP_ID", os.getenv("VITE_FIREBASE_APP_ID", ""))
+    ADMIN_EMAILS: str = os.getenv("ADMIN_EMAILS", "swastikjuneja2012@gmail.com")
+    AUTH_SECRET_KEY: str = os.getenv("AUTH_SECRET_KEY", "")
+
     class Config:
         env_file = str(backend_env) if backend_env.exists() else None
         extra = "allow"
